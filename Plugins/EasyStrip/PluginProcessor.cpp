@@ -542,7 +542,8 @@ void EasyStripAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                 outputQuietFor = 0;
             }
             // (never while exporting: an export is worked out in full, exactly as it was before there was any resting)
-            const bool mayRest = sleepAllowed().load (std::memory_order_relaxed) && restChosen().load (std::memory_order_relaxed) && ! isNonRealtime();
+            const bool mayRest = sleepAllowed().load (std::memory_order_relaxed) && restChosen().load (std::memory_order_relaxed)
+                                 && (! isNonRealtime() || exportMayRest().load (std::memory_order_relaxed));
             if (asleep && (inputQuietFor == 0 || ! mayRest))
                 asleep = false;
             else if (! asleep && mayRest && orderFade == OrderFade::steady

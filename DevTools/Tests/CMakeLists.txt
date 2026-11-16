@@ -232,3 +232,12 @@ target_sources(WakeCost PRIVATE WakeCost.cpp ${P}/Plugins/EasyStrip/PluginProces
 target_include_directories(WakeCost PRIVATE ${P}/Plugins/EasyStrip ${P}/Shared ${P}/Effects ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(WakeCost PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Easy Strip" EASY_STRIP_MODULE=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(WakeCost PRIVATE pffft StripFonts juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+foreach(variant IN ITEMS New Juce)
+    juce_add_console_app(SwitchThump${variant} PRODUCT_NAME "SwitchThump${variant}")
+    target_sources(SwitchThump${variant} PRIVATE SwitchThump.cpp)
+    target_include_directories(SwitchThump${variant} PRIVATE ${P}/Effects ${P}/Shared ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(SwitchThump${variant} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(SwitchThump${variant} PRIVATE juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+endforeach()
+target_compile_definitions(SwitchThumpJuce PRIVATE EASY_USE_JUCE_OVERSAMPLER=1)

@@ -36,6 +36,22 @@
     (block) -> work on what it returns (factor times as many samples) ->
     processSamplesDown (block) writes the result back into your block.
 */
+#if EASY_USE_JUCE_OVERSAMPLER
+// (Tests only: JUCE's own top-quality oversampler behind the same name, to compare against.)
+class FastOversampler
+{
+public:
+    FastOversampler (size_t numChannelsToUse, size_t factorLog2)
+        : juceOne (numChannelsToUse, factorLog2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true) {}
+    void initProcessing (size_t maximumBlockSize)   { juceOne.initProcessing (maximumBlockSize); }
+    float getLatencyInSamples() const noexcept       { return juceOne.getLatencyInSamples(); }
+    void reset() noexcept                            { juceOne.reset(); }
+    juce::dsp::AudioBlock<float> processSamplesUp (const juce::dsp::AudioBlock<float>& input) noexcept   { return juceOne.processSamplesUp (input); }
+    void processSamplesDown (juce::dsp::AudioBlock<float>& output) noexcept                              { juceOne.processSamplesDown (output); }
+private:
+    juce::dsp::Oversampling<float> juceOne;
+};
+#else
 class FastOversampler
 {
 public:
@@ -308,3 +324,4 @@ private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FastOversampler)
 };
+#endif

@@ -421,6 +421,56 @@ namespace
     }
 }
 
+//==============================================================================
+// No thump when the valves start afresh (the plugin starting, a reset, OVERSAMPLING changing - which is what the
+// start of an export does): they start at rest, not from nothing.
+static void testNoStartThump()
+{
+    std::cout << "\nStarting afresh: no thump\n";
+    constexpr double rate = 48000.0;
+    for (float driveValue : { 0.3f, 1.0f })
+    {
+        const juce::String name = "DRIVE " + juce::String (juce::roundToInt (driveValue * 100.0f)) + "%: ";
+        ValveAmp::Settings settings;
+        settings.drive = driveValue;
+        juce::Random random (3);
+        juce::AudioBuffer<float> work (2, 512);
+        const auto feed = [&] (ValveAmp& amp, float level)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 512; ++i)
+                    work.setSample (ch, i, level * (random.nextFloat() * 2.0f - 1.0f));
+            amp.process (work);
+            return work.getMagnitude (0, 512);
+        };
+
+        {
+            ValveAmp amp; amp.prepare (rate, 2, settings);
+            float peak = 0.0f;
+            for (int b = 0; b < 40; ++b) peak = std::max (peak, feed (amp, 0.0f));
+            check (peak < 1.0e-5f, name + "freshly started, silence in is silence out (" + juce::String (juce::Decibels::gainToDecibels (peak, -200.0f), 0)
+                                   + " dBFS; it used to be a -17 to -32 dBFS thump)");
+        }
+        {
+            ValveAmp amp; amp.prepare (rate, 2, settings);
+            for (int b = 0; b < 200; ++b) feed (amp, 0.3f);
+            float settled = 0.0f;
+            for (int b = 0; b < 200; ++b) settled = std::max (b > 150 ? settled : 0.0f, feed (amp, 1.0e-4f));
+            settings.quality = ValveAmp::Quality::times8;   // (an export starting)
+            amp.setSettings (settings);
+            float afterSwitch = 0.0f;
+            for (int b = 0; b < 40; ++b) afterSwitch = std::max (afterSwitch, feed (amp, 1.0e-4f));
+            amp.resetState();
+            float afterReset = 0.0f;
+            for (int b = 0; b < 40; ++b) afterReset = std::max (afterReset, feed (amp, 1.0e-4f));
+            settings.quality = ValveAmp::Quality::times4;
+            check (afterSwitch < settled * 2.0f, name + "OVERSAMPLING 4x -> 8x in near-silence: no louder than before the switch ("
+                                                 + juce::String (juce::Decibels::gainToDecibels (afterSwitch), 1) + " dBFS, settled " + juce::String (juce::Decibels::gainToDecibels (settled), 1) + ")");
+            check (afterReset < settled * 2.0f, name + "after a reset: no louder either (" + juce::String (juce::Decibels::gainToDecibels (afterReset), 1) + " dBFS)");
+        }
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -432,6 +482,7 @@ int main (int argc, char** argv)
     testTightAndAliasing();
     testPluginParts();
     testWindow (outDir);
+    testNoStartThump();
     testSpeed();
     return finish();
 }

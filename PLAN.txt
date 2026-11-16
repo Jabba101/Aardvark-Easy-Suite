@@ -1106,3 +1106,20 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
    - Easy Strip 0.18.0: SETUP > SILENT TRACKS: REST (default) / STAY ON (StripSettings.rest, one choice for every strip,
      EasyStripAudioProcessor::setRestWhenSilent - a static shared by every strip in the DAW); exporting (isNonRealtime)
      never rests. StripTests 166/166. (Whether Samplitude reports an export as not-real-time is unknown: STAY ON is the sure way.)
+
+   FOUND (same night, from the user's mp3 "Nuke em From Orbit": the pop is IN the export). In the file: from near-silence
+   at the very start, a mono, sub-bass, NEGATIVE swing to -0.95 lasting ~30 ms and dying away over ~100 ms, before the music.
+   CAUSE: AMP (ValveAmp.h). Its valve stages, started from nothing (StageState = {}), take ~100 ms to settle to their
+   resting point, and the settling comes out as a thump: -17 to -32 dBFS at the amp, from pure silence, before whatever
+   follows it makes it louder (comp make-up, clip, eight tracks, the master's limiter -> full scale). It happened on a
+   fresh start, on a reset, and when OVERSAMPLING changes (the stages are reset then) - which is what "4x Mixing / 8x
+   Export" does when an export begins. It was ALWAYS there (identical with JUCE's oversampler: verify2/SwitchThump.cpp,
+   built both ways), but before 0.17 it went out during the silent run-in before the export proper (the strips worked
+   through it). With 0.17's resting, a resting strip put the switch off until the first sound of the song - so the
+   thump landed in the file. (The dropout guess above was wrong; so was blaming the oversampler.)
+   FIX: ValveAmp::restingStage(drive) - where a stage settles with no sound in (iterated in big time-steps: the resting
+   point doesn't depend on the speed) - and restStages() wherever the stages start afresh (resetState, the OVERSAMPLING
+   switch, DRIVE coming up from 0). Fresh start + silence in: silence out (-139 dBFS or exact). All 131 strip presets:
+   nothing above the lead-in's own level at export start or from a fresh start (PopHunt.cpp). AmpTests 45/45 (6 new),
+   StripTests 166/166. Easy Amp 1.1.2, Easy Strip 0.18.1. FastOversampler.h: EASY_USE_JUCE_OVERSAMPLER (tests only).
+   0.18.0's "exports never rest" and SILENT TRACKS: STAY ON stay.

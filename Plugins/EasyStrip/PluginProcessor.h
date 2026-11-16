@@ -176,6 +176,8 @@ public:
     /** SETUP > SILENT TRACKS: REST (true) or STAY ON. For every Easy Strip that's open. (Exporting never rests.) */
     static void setRestWhenSilent (bool rest) noexcept   { restChosen().store (rest); }
     static bool getRestWhenSilent() noexcept             { return restChosen().load(); }
+    /** (Tests) let an export rest too, as 0.17 did - to show the pop that caused. */
+    static void setExportMayRestForTesting (bool may) noexcept   { exportMayRest().store (may); }
     /** (Tests) switch the resting off, to compare the sound with and without it. */
     static void setSleepAllowedForTesting (bool allowed) noexcept   { sleepAllowed().store (allowed); }
     float takeOutputPeak() noexcept                    { return outputPeak.exchange (0.0f); }
@@ -341,6 +343,7 @@ private:
     std::atomic<bool> asleepNow { false }, settingTouched { false };   // (a setting changed: stay awake to hear what it does)
     static std::atomic<bool>& sleepAllowed() noexcept   { static std::atomic<bool> allowed { true }; return allowed; }
     static std::atomic<bool>& restChosen() noexcept     { static std::atomic<bool> chosen { true }; return chosen; }   // (SETUP > SILENT TRACKS)
+    static std::atomic<bool>& exportMayRest() noexcept  { static std::atomic<bool> may { false }; return may; }       // (tests only: 0.17's behaviour)
 
     // ORDER: changing it dips the sound (~30 ms), swaps, and comes back (no clicks)
     std::array<std::atomic<float>*, StripIDs::numOrderSwitches> orderValues {};

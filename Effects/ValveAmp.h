@@ -161,7 +161,8 @@ public:
             if (o != nullptr)
                 o->reset();
 
-        for (auto& c : stages)    c = {};
+        restStages();
+        wasNeeded = false;
         for (auto& c : baseState) c = {};
         for (auto* ring : { &originalRing, &lowsRing, &highsRing, &ampRing })
             std::fill (ring->begin(), ring->end(), 0.0f);
@@ -329,6 +330,29 @@ private:
         return s.fizz2.lowPass (s.fizz1.lowPass (y, c.fizz), c.fizz);
     }
 
+    /** The valves at rest: where every part of a stage settles with no sound going in, at this DRIVE.
+        A stage that started from nothing instead would take a tenth of a second to get there - and that
+        settling is a thump (a slow swing, as loud as -17 dBFS before anything after the amp makes it louder).
+        So wherever the stages start afresh (the plugin starting, a reset, OVERSAMPLING changing - which is what
+        the start of an export does - or DRIVE coming up from 0), they start from here.
+        (Worked out in big time-steps: where it settles doesn't depend on how fast it gets there.) */
+    StageState restingStage (float driveValue) const noexcept
+    {
+        StageState rest;
+        const auto g = gainsFor (juce::jlimit (0.0f, 1.0f, driveValue));
+        const auto c = coefficientsFor (500.0, g.fizzHz);
+        for (int i = 0; i < 4000; ++i)
+            amp (0.0f, g, c, rest);
+        return rest;
+    }
+
+    void restStages() noexcept
+    {
+        const auto rest = restingStage (settings.drive);
+        for (auto& stage : stages)
+            stage = rest;
+    }
+
     //==========================================================================
     // The fixed loudness correction for each DRIVE setting, measured once on
     // noise at -18 dBFS (RMS), the way the listener hears it.
@@ -463,6 +487,10 @@ private:
         for (int i = 0; i < n; ++i)
             needed = needed || activeNow[(size_t) i] > 0.0f;
 
+        if (needed && ! wasNeeded)
+            restStages();   // (DRIVE coming back up from 0: the valves start at rest, not from nothing)
+        wasNeeded = needed;
+
         const int factor = currentQuality == Quality::off ? 1 : (currentQuality == Quality::times4 ? 4 : 8);
         const int pad = latency - latencyOf (currentQuality);
         double heardOut = 0.0;
@@ -584,14 +612,11 @@ private:
 
             for (auto& o : oversamplers)
                 o->reset();
-            for (auto& s : stages)
-                s = {};
+            restStages();
             std::fill (ampRing.begin(), ampRing.end(), 0.0f);
         }
 
-        if (! needed)
-            for (auto& s : stages)
-                s = {};   // (starts fresh when DRIVE comes back up)
+
     }
 
     // Compares how loud the amp's part sounds going in and coming out (the
@@ -650,5 +675,6 @@ private:
     Quality currentQuality = Quality::times4;
     float modeFade = 1.0f;
     bool fadingOut = false;
+    bool wasNeeded = false;
     static constexpr int fadeLength = 240;
 };
