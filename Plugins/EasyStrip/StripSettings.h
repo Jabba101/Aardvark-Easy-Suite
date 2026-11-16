@@ -18,6 +18,7 @@ struct StripSettings
     int   meterZero  = 0;       // what 0 on the INPUT / OUTPUT meters means: 0 = 0 dBFS, 1 = -18 dBFS
     int   dim        = 2;       // DISPLAY BRIGHTNESS: 0 = LOW, 1 = MEDIUM, 2 = HIGH (full)
     bool  lufsMeter  = false;   // the OUTPUT meter shows LUFS instead of PEAK
+    bool  rest       = true;    // SILENT TRACKS: REST (a strip with no sound coming in stops working) or STAY ON
 
     float getMeterZeroDb() const noexcept   { return meterZero == 1 ? -18.0f : 0.0f; }
 

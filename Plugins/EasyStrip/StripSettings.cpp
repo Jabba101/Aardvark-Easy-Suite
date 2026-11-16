@@ -44,6 +44,7 @@ StripSettings StripSettings::load()
     s.meterZero = juce::jlimit (0, 1, file->getIntValue ("meterZero", s.meterZero));
     s.dim       = juce::jlimit (0, 2, file->getIntValue ("dim", s.dim));
     s.lufsMeter = file->getBoolValue ("lufsMeter", s.lufsMeter);
+    s.rest = file->getBoolValue ("rest", s.rest);
     return s;
 }
 
@@ -56,6 +57,7 @@ void StripSettings::save() const
     file->setValue ("meterZero", meterZero);
     file->setValue ("dim", dim);
     file->setValue ("lufsMeter", lufsMeter);
+    file->setValue ("rest", rest);
     file->saveIfNeeded();
 }
 

@@ -1021,6 +1021,34 @@ check (tidy, "full-mix presets in one list, Mixing & Mastering; drum bus presets
             check (! slept, "with sound on the sidechain it stays awake");
         }
 
+        // 6. SETUP > SILENT TRACKS: STAY ON - it never rests; and exporting never rests whichever is chosen
+        {
+            S s; build (s);
+            S::setRestWhenSilent (false);   // (after it's made: a new strip reads the saved choice)
+            bool slept = false;
+            process (s, song, [&] (int) { slept = slept || s.isAsleep(); });
+            S::setRestWhenSilent (true);
+            check (! slept, "SILENT TRACKS: STAY ON - it never rests");
+        }
+        {
+            S s; build (s);
+            s.setNonRealtime (true);
+            bool slept = false;
+            process (s, song, [&] (int) { slept = slept || s.isAsleep(); });
+            check (! slept, "exporting (not in real time) never rests: an export is worked out in full");
+        }
+        {
+            S s; build (s);
+            bool wasAsleep = false, awakeAfter = false;
+            process (s, song, [&] (int start)
+            {
+                if (start == 9 * second / block * block) { wasAsleep = s.isAsleep(); S::setRestWhenSilent (false); }
+                if (start == 10 * second / block * block) awakeAfter = ! s.isAsleep();
+            });
+            S::setRestWhenSilent (true);
+            check (wasAsleep && awakeAfter, "switching to STAY ON wakes a resting strip straight away");
+        }
+
         // 5. Changing a setting wakes it (so you hear what the change does)
         {
             S s; build (s);
@@ -1491,6 +1519,7 @@ check (tidy, "full-mix presets in one list, Mixing & Mastering; drum bus presets
 
         // SETUP: size
         view->showSetup (true);
+        savePng (*editor, outDir.getChildFile ("strip-setup.png"));
         check (view->isSetupShowing(), "SETUP opens");
         view->getSettings().scale = 0.8f;
         outer->applySettings();

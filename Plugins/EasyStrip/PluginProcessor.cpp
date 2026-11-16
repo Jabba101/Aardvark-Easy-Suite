@@ -164,6 +164,7 @@ juce::StringArray EasyStripAudioProcessor::stripPresetIDs (StripModules& modules
 EasyStripAudioProcessor::EasyStripAudioProcessor()
     : EasyProcessor ("EasyStripSettings", createParameterLayout (*this), makeStripPresets (*this), stripPresetIDs (*this), true)
 {
+    restChosen().store (StripSettings::load().rest);   // (SETUP > SILENT TRACKS, one choice for every strip)
     trimValue     = parameters.getRawParameterValue (StripIDs::trim);
     polarityValue = parameters.getRawParameterValue (StripIDs::polarity);
     levelValue    = parameters.getRawParameterValue (StripIDs::level);
@@ -540,9 +541,11 @@ void EasyStripAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                 asleep = false;        // (e.g. TAPE's HISS turned up: it should be heard, then it keeps itself awake)
                 outputQuietFor = 0;
             }
-            if (asleep && inputQuietFor == 0)
+            // (never while exporting: an export is worked out in full, exactly as it was before there was any resting)
+            const bool mayRest = sleepAllowed().load (std::memory_order_relaxed) && restChosen().load (std::memory_order_relaxed) && ! isNonRealtime();
+            if (asleep && (inputQuietFor == 0 || ! mayRest))
                 asleep = false;
-            else if (! asleep && sleepAllowed().load (std::memory_order_relaxed) && orderFade == OrderFade::steady
+            else if (! asleep && mayRest && orderFade == OrderFade::steady
                      && inputQuietFor >= 2 * rate && outputQuietFor >= rate)
                 asleep = true;
             asleepNow.store (asleep, std::memory_order_relaxed);

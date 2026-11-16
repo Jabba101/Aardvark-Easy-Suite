@@ -1093,3 +1093,16 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
      Easy Master 1.9.0 (10 November 2026): SETUP in the header (after BYPASS): SIZE (75 - 175%, or drag the corner; kept
      with the project as before) and DISPLAY BRIGHTNESS (shared with every Easy plugin: SoloSettings); AARDVARK before the
      name. (Easy Master was in the hologram skin from the start - MasterLook / MasterConsole.) MasterTests 122/122.
+
+== A POP AT THE START OF A TRACK (16 November 2026) ==
+   The user: with 0.17.x a pop at the start of a processed track (8 tracks, Unbleed + strip each), fine once playing.
+   LOOKED FOR IT IN THE SOUND, NOT FOUND: verify2/PopHunt.cpp - all 131 strip presets, 6 s of silence then sound, a strip that
+   slept against one that never did: the first 40 ms no rougher (the only differences are free-running LFOs - filter sweep,
+   sample & hold, tremolo - being at a different point after a rest). verify2/WakeCost.cpp - 8 strips waking together: the
+   first block costs ~11% more than a steady one (cold cache), not a spike. So the working guess is a real-time dropout:
+   everything asleep -> the computer idles (and clocks down) -> all strips + Unbleeds wake in one buffer. NOT PROVEN.
+   THE TELL: is the pop in an exported file? If not, it's a dropout. If STAY ON still pops, it isn't the resting at all
+   (then look at FastOversampler - build with the JUCE one to compare).
+   - Easy Strip 0.18.0: SETUP > SILENT TRACKS: REST (default) / STAY ON (StripSettings.rest, one choice for every strip,
+     EasyStripAudioProcessor::setRestWhenSilent - a static shared by every strip in the DAW); exporting (isNonRealtime)
+     never rests. StripTests 166/166. (Whether Samplitude reports an export as not-real-time is unknown: STAY ON is the sure way.)

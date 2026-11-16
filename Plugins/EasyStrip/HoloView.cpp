@@ -140,6 +140,12 @@ namespace Holo
                     view.getSettings().save();
                     view.repaint();
                 });
+                add (restChoice, { "REST", "STAY ON" }, s.rest ? 0 : 1, [this] (int i)
+                {
+                    view.getSettings().rest = i == 0;
+                    view.getSettings().save();
+                    EasyStripAudioProcessor::setRestWhenSilent (i == 0);
+                });
 
                 // This strip only (saved with the project)
                 precisionChoice = std::make_unique<Choice> (*view.getStrip().parameters.getParameter (StripIDs::moduleID (2, EQIDs::precision)),
@@ -158,7 +164,7 @@ namespace Holo
 
                 close.onClick = [this] { view.showSetup (false); };
                 addAndMakeVisible (close);
-                setSize (640, 676);
+                setSize (640, 676 + rowHeight + 30);
                 shownFlow = EasyStripAudioProcessor::describe (view.getStrip().getWantedOrder());
                 startTimerHz (10);
             }
@@ -189,14 +195,14 @@ namespace Holo
             void resized() override
             {
                 int y = rowTop;
-                for (auto* c : { sizeChoice.get(), skinChoice.get(), tickerChoice.get(), meterChoice.get(), brightnessChoice.get() })
+                for (auto* c : { sizeChoice.get(), skinChoice.get(), tickerChoice.get(), meterChoice.get(), brightnessChoice.get(), restChoice.get() })
                 {
                     const int w = c == sizeChoice.get() ? 400 : 290;
                     c->setBounds (24 + labelWidth, y + 8, w, 30);
                     y += rowHeight;
                 }
-                precisionChoice->setBounds (24 + labelWidth, rowTop + rowHeight * 5 + 44, 290, 30);
-                const int orderTop = rowTop + rowHeight * 5 + 10 + 92;
+                precisionChoice->setBounds (24 + labelWidth, rowTop + rowHeight * 6 + 44, 290, 30);
+                const int orderTop = rowTop + rowHeight * 6 + 10 + 92;
                 for (int i = 0; i < StripIDs::numOrderSwitches; ++i)
                     orderButtons[(size_t) i]->setBounds (24 + labelWidth + (i % 2) * 196, orderTop + (i / 2) * 36, 190, 30);
                 close.setBounds (getWidth() - 24 - 100, getHeight() - 20 - 32, 100, 32);
@@ -215,15 +221,15 @@ namespace Holo
                 g.drawText ("For every Easy Strip, not just this one.", juce::Rectangle<float> (300.0f, 18.0f, r.getWidth() - 324.0f, 24.0f),
                             juce::Justification::centredRight, false);
 
-                static const char* names[] { "WINDOW SIZE", "SKIN", "TICKER", "METERS: 0 MEANS", "DISPLAY BRIGHTNESS" };
+                static const char* names[] { "WINDOW SIZE", "SKIN", "TICKER", "METERS: 0 MEANS", "DISPLAY BRIGHTNESS", "SILENT TRACKS" };
                 g.setFont (text (15.0f, 1));
                 g.setColour (Colours::ink);
-                for (int i = 0; i < 5; ++i)
+                for (int i = 0; i < 6; ++i)
                     g.drawText (names[i], juce::Rectangle<float> (24.0f, (float) (rowTop + rowHeight * i), (float) labelWidth, (float) rowHeight),
                                 juce::Justification::centredLeft, false);
 
                 // This strip only
-                const float line = (float) (rowTop + rowHeight * 5 + 10);
+                const float line = (float) (rowTop + rowHeight * 6 + 10);
                 g.setColour (Colours::cyan.withAlpha (0.3f));
                 g.fillRect (24.0f, line, r.getWidth() - 48.0f, 1.0f);
                 g.setColour (Colours::dim);
@@ -245,14 +251,16 @@ namespace Holo
                 g.drawFittedText ("PRECISION (with the EQ's MASTER on): HIGH = the most exact low end, about 43 ms of delay. MEDIUM = about 21 ms. "
                                   "LOW = about 11 ms and less smear before each hit (good on drums), but bands below about 60 Hz come out broader.\n"
                                   "ORDER changes only the order the sound goes through - the panels stay where they are. Also on the ORDER button by the presets.\n"
-                                  "You can also drag the window's corner. Meters: 0 dBFS suits the master; -18 dBFS (like a VU meter) suits single tracks.",
-                                  juce::Rectangle<int> (24, (int) line + 228, (int) r.getWidth() - 48, 74), juce::Justification::topLeft, 5);
+                                  "You can also drag the window's corner. Meters: 0 dBFS suits the master; -18 dBFS (like a VU meter) suits single tracks.\n"
+                                  "SILENT TRACKS: REST = a strip with no sound coming in stops working (much lighter on the computer); STAY ON = it never stops. "
+                                  "Exporting always works everything out in full, whichever is chosen.",
+                                  juce::Rectangle<int> (24, (int) line + 228, (int) r.getWidth() - 48, 104), juce::Justification::topLeft, 7);
                 g.drawText ("Easy Strip " JucePlugin_VersionString "  -  built " __DATE__,
                             juce::Rectangle<float> (24.0f, r.getHeight() - 52.0f, 380.0f, 32.0f), juce::Justification::centredLeft, false);
             }
 
             View& view;
-            std::unique_ptr<Choice> sizeChoice, skinChoice, tickerChoice, meterChoice, brightnessChoice, precisionChoice;
+            std::unique_ptr<Choice> sizeChoice, skinChoice, tickerChoice, meterChoice, brightnessChoice, restChoice, precisionChoice;
             std::array<std::unique_ptr<Button>, StripIDs::numOrderSwitches> orderButtons;
             std::array<std::unique_ptr<ButtonLink>, StripIDs::numOrderSwitches> orderLinks;
             juce::String shownFlow;

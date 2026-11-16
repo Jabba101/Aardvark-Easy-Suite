@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StripSettings.h"
 #include "EasyProcessor.h"
 #include "LoudnessMeter.h"
 #include "GainStager.h"
@@ -172,6 +173,9 @@ public:
 
     /** Resting: nothing coming in and nothing ringing out, so the modules are skipped (see SLEEP below). */
     bool isAsleep() const noexcept                     { return asleepNow.load(); }
+    /** SETUP > SILENT TRACKS: REST (true) or STAY ON. For every Easy Strip that's open. (Exporting never rests.) */
+    static void setRestWhenSilent (bool rest) noexcept   { restChosen().store (rest); }
+    static bool getRestWhenSilent() noexcept             { return restChosen().load(); }
     /** (Tests) switch the resting off, to compare the sound with and without it. */
     static void setSleepAllowedForTesting (bool allowed) noexcept   { sleepAllowed().store (allowed); }
     float takeOutputPeak() noexcept                    { return outputPeak.exchange (0.0f); }
@@ -336,6 +340,7 @@ private:
     bool asleep = false;
     std::atomic<bool> asleepNow { false }, settingTouched { false };   // (a setting changed: stay awake to hear what it does)
     static std::atomic<bool>& sleepAllowed() noexcept   { static std::atomic<bool> allowed { true }; return allowed; }
+    static std::atomic<bool>& restChosen() noexcept     { static std::atomic<bool> chosen { true }; return chosen; }   // (SETUP > SILENT TRACKS)
 
     // ORDER: changing it dips the sound (~30 ms), swaps, and comes back (no clicks)
     std::array<std::atomic<float>*, StripIDs::numOrderSwitches> orderValues {};

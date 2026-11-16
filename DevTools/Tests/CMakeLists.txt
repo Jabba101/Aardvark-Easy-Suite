@@ -220,3 +220,15 @@ target_sources(MasterBench PRIVATE MasterBench.cpp ${P}/Plugins/EasyMaster/Plugi
 target_include_directories(MasterBench PRIVATE ${P}/Plugins/EasyMaster ${P}/Plugins/EasyStrip ${P}/Shared ${P}/Effects ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(MasterBench PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Easy Master")
 target_link_libraries(MasterBench PRIVATE pffft StripFonts juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+juce_add_console_app(PopHunt PRODUCT_NAME "PopHunt")
+target_sources(PopHunt PRIVATE PopHunt.cpp ${P}/Plugins/EasyStrip/PluginProcessor.cpp ${P}/Plugins/EasyStrip/PluginEditor.cpp ${HOLO} ${STRIP_SOURCES} ${SHARED})
+target_include_directories(PopHunt PRIVATE ${P}/Plugins/EasyStrip ${P}/Shared ${P}/Effects ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(PopHunt PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Easy Strip" EASY_STRIP_MODULE=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(PopHunt PRIVATE pffft StripFonts juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+juce_add_console_app(WakeCost PRODUCT_NAME "WakeCost")
+target_sources(WakeCost PRIVATE WakeCost.cpp ${P}/Plugins/EasyStrip/PluginProcessor.cpp ${P}/Plugins/EasyStrip/PluginEditor.cpp ${HOLO} ${STRIP_SOURCES} ${SHARED})
+target_include_directories(WakeCost PRIVATE ${P}/Plugins/EasyStrip ${P}/Shared ${P}/Effects ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(WakeCost PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Easy Strip" EASY_STRIP_MODULE=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(WakeCost PRIVATE pffft StripFonts juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
