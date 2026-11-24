@@ -74,24 +74,43 @@ def band_power(y, lo, hi, frames):
     e = np.convolve(z * z, np.ones(48) / 48, 'same'); e = e[:frames * 48:48]
     return np.pad(e, (0, frames - len(e)))
 
-def correct(name, takes, seconds, seeds=tuple(range(11, 19)), limit_db=6.0, smooth_ms=5.0):
+def correct(name, takes, seconds, seeds=tuple(range(11, 19)), limit_db=6.0, smooth_ms=5.0, notes_fix=True, notes_until=0.4):
     """Closed loop: render the model, compare each band's power over time with the takes, and scale the wash by the
     smoothed ratio (the notes stay as fitted). Gentle on purpose: the ratio is smoothed (at least 5 ms, widening
     with time), limited to +-limit_db per pass, and the result smoothed again - frame-by-frame differences made
     the wash flicker on and off at the attack (heard as crackle)."""
     p = load(name); wash = hat.load(p['wash']); edges = wash['edges']; env = np.array(wash['env']); frames = env.shape[1]
     mods = [render(name, 0.8, seed=sd, length=seconds) for sd in seeds]
+    notes_changed = False
     for k, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
         pr = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in takes], 0), start_ms=smooth_ms)
         pm = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in mods], 0), start_ms=smooth_ms)
         wsh = np.maximum(env[k], 1e-30)
-        # the wash's share of the model's band power: correct only what the wash can supply
+        # where the model is too loud by more than the wash can give up, the excess is in the NOTES (they sound at
+        # once, while a real cymbal's notes bloom in after the strike): pull those notes back - only in the first
+        # notes_until seconds, so the warm late tails are never touched
+        excess = (pm - pr) - 0.9 * wsh
+        fr_ms = int(notes_until * 1000)
+        if notes_fix and (excess[:fr_ms] > 0).any():
+            inband = [nt for nt in p['notes'] if lo <= nt['f'] < hi]
+            if inband:
+                tn = np.arange(frames) / 1000.0
+                pn = sum(np.interp(tn, np.arange(len(nt['env'])) * p['step'] / SR, np.array(nt['env']) ** 2 / 2, right=0.0) for nt in inband)
+                fac = np.ones(frames)
+                ok = (pn > 1e-30) & (excess > 0); fac[ok] = np.clip((pn[ok] - excess[ok]) / pn[ok], 0.05, 1.0)
+                fac[fr_ms:] = 1.0
+                fac = np.clip(hat.smooth_env(fac, start_ms=smooth_ms), 0.05, 1.0)
+                for nt in inband:
+                    tt_ = np.arange(len(nt['env'])) * p['step'] / SR
+                    nt['env'] = (np.array(nt['env']) * np.sqrt(np.interp(tt_, tn, fac))).tolist()
+                notes_changed = True
         need = np.clip(pr - pm, -0.9 * wsh, None)
         r = (wsh + need) / wsh
         r_db = np.clip(10 * np.log10(r), -limit_db, limit_db)
         r = 10 ** (r_db / 10)
         env[k] = hat.smooth_env(wsh * hat.smooth_env(r, start_ms=smooth_ms), start_ms=min(3.0, smooth_ms))
     wash['env'] = env.tolist(); json.dump(wash, open(FIT % p['wash'], 'w')); hat._cache.pop(p['wash'], None)
+    if notes_changed: json.dump(p, open(FIT % name, 'w')); _cache.pop(name, None)
 
 def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.01, swell_max=0.3, bw=10.0,
         edges=None, correct_iters=4, attack_iters=3, settle_low=0.025, low_hz=1000.0):
