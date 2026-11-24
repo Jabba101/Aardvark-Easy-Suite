@@ -1141,3 +1141,8 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   hat.py (dB smoothing, window 2 ms at the attack growing to 60 ms) and HatOpen = power average of all four Wash
   takes. Flicker now matches the real hat (hatrough.py); bands typically 0.5 dB, worst 1.2 (in-sample).
   Sent HiHat_Open_Real_vs_Model_v2.wav (real, model x4) and HiHat_Model_Groove_v2.wav.
+- USER on v2: good, "slightly rougher than the real one, but would work very well in rock". Second cause found:
+  the noise blocks (4096, 50% overlap) used a plain Hann window - independent blocks then overlap at varying
+  power, a 23 Hz level flutter (12 dB above the real hat's at that rate). Now sqrt-Hann (power-complementary):
+  flutter gone (54.4 vs real 56.1). Scores: closed 1.3-1.6 dB typical, open 0.5. What remains: the real hat
+  has MORE slow wobble (5-20 Hz, the two cymbals clashing) - the model is smoother there. Sent v3 files.

@@ -84,7 +84,8 @@ def render(name='HatClosed', velocity=0.8, seed=1, length=0.4, feel=1.0):
     n = int(length * SR); t = np.arange(n) / SR
     # metallic noise in the hat's fine colour (random phases - every hit a little different, like a real hat)
     # (made in overlapping, crossfaded blocks so there are no seams)
-    win = np.hanning(NFFT); hop = NFFT // 2; blocks = int(np.ceil(n / hop)) + 3; noise = np.zeros(blocks * hop + NFFT)
+    win = np.sqrt(np.hanning(NFFT + 1)[:NFFT]); hop = NFFT // 2;   # (power-complementary: independent blocks overlap at constant power - a plain Hann window made the level flutter at the block rate, 23 Hz)
+    blocks = int(np.ceil(n / hop)) + 3; noise = np.zeros(blocks * hop + NFFT)
     for b in range(blocks):
         seg = np.fft.irfft(np.sqrt(np.array(p['colour'])) * np.exp(2j * np.pi * rng.random(len(p['colour']))), NFFT)
         i = b * hop
