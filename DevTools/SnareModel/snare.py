@@ -45,6 +45,13 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
     tilt = velocity - v_ref
     lift = 1.0 + 0.010 * (velocity ** 2 - v_ref ** 2) * np.exp(-t / 0.03)
     head = np.zeros(n)
+    # the stick's PUSH (24 Nov): a raised-cosine force lasting pushMs - the rings grow out of it, as on a real head.
+    # (Fading the rings in instead smeared a strong 228 Hz ring down into the deep bass - a false thump.)
+    push = None
+    if p.get('pushMs', 0) > 0:
+        kp = max(int(p['pushMs'] / 1000 * SR), 2); push = np.sin(np.pi * np.arange(kp) / (kp - 1)) ** 2; push /= push.sum()
+        def push_gain(f):
+            return max(abs(np.sum(push * np.exp(-2j * np.pi * f * np.arange(kp) / SR))), 0.05)
     # RESONANCE: the weak rings that outlast the drum itself are the kit and room singing along (not the drum).
     # 1 = as recorded; 0 = nothing rings on longer than the drum's own sustain.
     if resonance is None: resonance = p.get('resonance', 0.0 if TOM else 1.0)   # (toms: off by default - the user's choice; room reverb goes on the whole kit later)
@@ -53,6 +60,7 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
     own = max([1.2] + [m['t60'] for m in live if abs(m['amp']) > loud * 0.5])   # (the drum's own sustain: at least 1.2 s)
     for m in p['modes']:
         if m['t60'] < 0.03: continue   # (shorter than 30 ms: the stick's impact, not a ring - the tick carries it)
+        if m['f'] < p.get('minModeHz', 0.0): continue   # (24 Nov: the fit's very low "rings" are the stick's shove - a thump)
         g = (velocity / v_ref) ** 1.5 * np.exp(tilt * 0.9 * (m['f'] * pitch / 1000.0))
         if dry: g /= roomfilter.boost(m['f'])   # (the room taken out of this ring, before it's moved)
         # (re-pitched like a real drum: every ring moves together; a lower drum sustains a little longer)
@@ -61,15 +69,29 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
         f_m = m['f'] * pitch; t60_m = t60 * pitch ** -0.5
         ph = 2 * np.pi * np.cumsum(f_m * lift) / SR + m['phase']
         # (the fit is only trusted from 3 ms on: during the stick contact each ring holds its 3 ms strength, rising in)
-        ring = g * m['amp'] * np.exp(-6.9078 * np.maximum(t, p.get('contact', CONTACT)) / t60_m) * np.cos(ph)
+        if push is not None:
+            # (24 Nov: the ring as the head's own response from the instant of the strike; the stick's push below
+            #  shapes the start. Its level is pre-divided by what the push passes at this pitch, so the fitted
+            #  strength is kept)
+            ring = g * m['amp'] / push_gain(f_m) * np.exp(-6.9078 * t / t60_m) * np.cos(ph)
+        else:
+            ring = g * m['amp'] * np.exp(-6.9078 * np.maximum(t, p.get('contact', CONTACT)) / t60_m) * np.cos(ph)
         # (24 Nov SD296: a ring below 150 Hz is mostly the strike's low shove carried on into the body - it swells in
         #  over ~10 ms; sounding it at full strength at the strike made a thump 11-12 dB over the real first 10 ms)
         if m['f'] * pitch < p.get('lowSwellHz', 0.0): ring = ring * np.where(t < 0.010, np.sin(0.5 * np.pi * t / 0.010) ** 2, 1.0)
         head += ring
     # (the rings build up while the stick is on the head - about 3 ms)
-    c = p.get('contact', CONTACT)
-    ramp = np.where(t < c, np.sin(0.5 * np.pi * np.clip(t / c, 0, 1)) ** 2, 1.0)
-    head *= ramp
+    if push is not None:
+        head = fftconvolve(head, push)[:n]
+    else:
+        c = p.get('contact', CONTACT)
+        ramp = np.where(t < c, np.sin(0.5 * np.pi * np.clip(t / c, 0, 1)) ** 2, 1.0)
+        head *= ramp
+        rr = p.get('ringRise', 0.0)                     # (24 Nov: a softer stroke gets the head moving more slowly)
+        if rr > 0: head *= np.where(t < rr, np.sin(0.5 * np.pi * np.clip(t / rr, 0, 1)) ** 2, 1.0)
+    if p.get('ringsHpHz', 0) > 0:
+        # (24 Nov SD296: nothing real below ~60 Hz; the rings' fade-in smears some energy down there - a sub thump)
+        head = sosfilt(butter(4, p['ringsHpHz'], 'high', fs=SR, output='sos'), head)
     # the wires: a plateau while the drum is loud, then a smooth fade - pulsing as the snare-side head swings into them
     w = p['wires']
     level = (velocity / v_ref) ** 1.4
@@ -84,7 +106,9 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
     pulse = 1 + depth * np.cos(2 * np.pi * w['pulseHz'] * t + rng.uniform(0, 6.28))
     wc = np.array(p['wireColour'])
     if not (KICK or TOM): wc = wc * np.clip(np.linspace(0, SR / 2, len(wc)) / 200.0, 0, 1)   # (wires don't buzz in the deep bass)
-    buzz = coloured_noise(wc, n, rng) * env * pulse * wires * p.get('buzz', 1.0)   # (on a kick / toms: the snare and hardware buzzing in sympathy; off for clean recordings)
+    buzz = coloured_noise(wc, n, rng) * env * pulse * wires * p.get('buzz', 1.0)
+    wr = p.get('wireRise', 0.0)                     # (24 Nov: on a softer stroke the wires take a moment to get going)
+    if wr > 0: buzz *= np.where(t < wr, np.sin(0.5 * np.pi * np.clip(t / wr, 0, 1)) ** 2, 1.0)   # (on a kick / toms: the snare and hardware buzzing in sympathy; off for clean recordings)
     # the stick's own tick on the coated head
     cn = int((0.008 if KICK else 0.004) * SR)   # (a beater stays on the head longer than a stick)
     if 'tickBands' in p:

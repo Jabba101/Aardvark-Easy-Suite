@@ -1268,3 +1268,20 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   (3) the measured wire-pulse rate jumps 126-937 Hz between strengths - not a real wire rate; pulse_of is
   probably locking onto rings. NEXT: fix (2) and (3), then decide how strength works: one fit per measured
   strength, blended (today's data), instead of the old rules (pitch lift, softer = darker - both contradicted).
+- SD296 continued (24 Nov, late). MEASURING FIX: score.py / snarediag / tune_attack now all start 2 ms before the
+  strike (the real lead-in; silence for the model) - zeros prepended to a real hit, or a cut exactly at onset, made
+  fake low thumps and the tuner and scorer disagreed (hard 2.9 vs 6.2). Takes' own spread (score measure):
+  Softest 1.1, Softer 1.0, Soft 1.3, Med_Soft 0.8, Med 1.2, Med_Hard 2.1, Hard 2.5 dB.
+  Errors were all in the first 10 ms. Per-strength ATTACK settings in snare.py, searched one at a time
+  (tune_attack.py): ringRise (rings fade in over n ms - softer strokes get the head moving more slowly),
+  wireRise (wires take n ms to get going on soft strokes), minModeHz (drop the fit's very low "rings" = the
+  stick's shove), ringsHpHz (50 Hz; Med_Soft 65): the rings' fade-in smears energy into the sub bass.
+  TRIED AND DROPPED: rings driven by a stick-push (pushMs; rings projected back to t=0 overshoot: Med 1.4 -> 3.6),
+  lowSwellHz, LOWEST=150 (lost real low body), longer fit contact (START_MS 5-12), a later-start Med_Soft fit.
+  Scores now (typical dB): Softest 2.4, Softer 1.5, Soft 1.2, Med_Soft 2.9, Med 1.5, Med_Hard 1.2, Hard 2.4.
+  STRENGTH (drumplay.py): no rules - a stroke picks the measured strength layer whose real peak is nearest the one
+  asked for (velocity 1 = Hard; peak dB = Hard + 40 log10 v) and scales only the small difference. Layers' real
+  peaks: -23.4 / -20.1 / -14.7 / -12.3 / -9.6 / -5.3 / -1.0 dB.
+  Sent SD296_Real_vs_Model_7strengths.wav (each strength softest -> hard: an UNSEEN real take (take 3), then the
+  model) and SD296_Model_Playing.wav (backbeat with ghost notes, then a crescendo roll).
+  Still open: the wire-pulse rate measurement (126-937 Hz across strengths - not credible); overheads not modelled.
