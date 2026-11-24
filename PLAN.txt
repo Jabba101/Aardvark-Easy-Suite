@@ -1171,3 +1171,9 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   and moves its swell by x0.7-1.4 in time (after 50 ms), and the notes come out of the wash like the others.
   Roughness 1-2 kHz now -2.3 vs real -1.9 (was -1.0); 2-3 kHz smoother than real. Crash 1.9 dB typical.
   Sent Ride_Crash_Real_vs_Model_v3.wav (real, model x2, + one more model hit) and Ride_Model_Groove_v3.wav.
+- USER on v3: close, but the sustain now sounds like "a cheaper stamped-style cymbal instead of cast bronze".
+  Measured (linewidth.py: share of a note's power within +-1.5 Hz vs +-15 Hz over 0.5-3 s): the model's notes
+  were far purer than the real ones (crash -1.2 vs -3.7 dB, tip -0.4 vs -2.5, bell -0.4 vs -1.5). Perfectly
+  steady pure tones = the stamped sound. Now every note has its own slow random pitch WANDER (below 3 Hz),
+  sized from that note's measured width (calibrate / sigma_for map width -> wander, 0-8 Hz). Purity now tip
+  -2.9 / bell -1.8 / crash -4.8 (real -2.5 / -1.5 / -3.7). Scores tip 0.9, bell 0.9, crash 1.8 dB. Sent v4.

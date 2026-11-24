@@ -89,6 +89,12 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
         env[bi] = np.maximum(env[bi] - p_note, env[bi] * 0.1)
         kk = (fq > fm - 15) & (fq < fm + 15); ring = (fq > fm - 80) & (fq < fm + 80) & ~kk
         if ring.any(): colour[kk] = np.minimum(colour[kk], np.median(colour[ring]))
+    # each note's own width in the real takes -> its pitch wander
+    import linewidth
+    allf = [n['f'] for n in out_notes] + [n['f'] for n in swells]
+    if allf and seconds >= 3.2:
+        pur = np.mean([linewidth.sharp(y, allf) for y in takes], 0)
+        for n, pv in zip(out_notes + swells, pur): n['purity'] = float(pv); n['wander'] = sigma_for(pv)
     for lo, hi in zip(edges[:-1], edges[1:]):           # (keep each band's colour averaging 1 - the envelopes carry the level)
         k = (fq >= lo) & (fq < hi); colour[k] /= colour[k].mean()
     wash['env'] = env.tolist(); wash['colour'] = colour.tolist()
@@ -100,6 +106,35 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
     nt = sum(np.sum(np.array(n['env'])[int(0.2 * SR / STEP):] ** 2 / 2) * STEP / SR for n in out_notes)
     print('%s: %d notes kept (%d swelling late: tones with a moving swell) (%s Hz); after the attack they carry %.0f%% of the sound' % (name, len(out_notes), len(skipped), ', '.join('%.0f' % n['f'] for n in out_notes[:10]) + (' ...' if len(out_notes) > 10 else ''), 100 * nt / tot))
     return out_notes
+
+
+WANDER_LP = 3.0      # (how fast a note's pitch wanders: below about 3 Hz)
+
+def wander(n, sigma, rng):
+    """A slow random pitch drift (Hz) with standard deviation sigma - a cast cymbal's notes never sit still."""
+    if sigma <= 0: return np.zeros(n)
+    k = max(1, n // 240); w = rng.standard_normal(k + 8)
+    sos = butter(2, WANDER_LP / (SR / 240) * 2, 'low', output='sos')
+    w = sosfiltfilt(sos, w); w = w / (w.std() + 1e-12) * sigma
+    return np.interp(np.arange(n), np.arange(len(w)) * 240 - 4 * 240, w)
+
+_CAL = None
+def calibrate():
+    """Purity (as linewidth.sharp measures it) of a slowly decaying tone for a range of wander sizes."""
+    global _CAL
+    if _CAL is None:
+        import linewidth
+        rng = np.random.default_rng(0); n = int(3.2 * SR); t = np.arange(n) / SR; table = []
+        for sg in [0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8]:
+            v = np.mean([linewidth.sharp(np.exp(-t / 1.5) * np.cos(2 * np.pi * np.cumsum(2000 + wander(n, sg, rng)) / SR), [2000])[0] for _ in range(16)])
+            table.append((sg, v))
+        _CAL = table
+    return _CAL
+
+def sigma_for(purity_db):
+    tab = calibrate(); sg = np.array([a for a, b in tab]); pv = np.minimum.accumulate(np.array([b for a, b in tab]))   # (monotonic)
+    if purity_db >= pv[0]: return 0.0
+    return float(np.interp(-purity_db, -pv, sg))
 
 _cache = {}
 def load(name):
@@ -120,7 +155,7 @@ def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
         a = np.interp(t, te, env, right=0.0) * 10 ** (sl * rel_db / 20)
         # (a whisper of pitch wander, so repeated hits aren't identical copies)
         f = note['f'] * (1 + rng.normal(0, 2e-5))
-        out += a * np.cos(2 * np.pi * f * t + rng.uniform(0, 2 * np.pi))
+        out += a * np.cos(2 * np.pi * np.cumsum(f + wander(n, note.get('wander', 0.0), rng)) / SR + rng.uniform(0, 2 * np.pi))
     for note in p.get('swells', []):
         env = np.array(note['envs'][rng.integers(len(note['envs']))]); te = np.arange(len(env)) * p['step'] / SR
         u = np.exp(rng.uniform(np.log(0.7), np.log(1.4)))          # (its swell earlier or later, this hit)
@@ -128,5 +163,5 @@ def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
         k = int(np.clip(np.searchsorted(edges, note['f']) - 1, 0, len(edges) - 2))
         sl = np.interp(t, mids, p['slopeT'][k])
         a = np.interp(tw, te, env, right=0.0) * 10 ** (sl * rel_db / 20)
-        out += a * np.cos(2 * np.pi * note['f'] * t + rng.uniform(0, 2 * np.pi))
+        out += a * np.cos(2 * np.pi * np.cumsum(note['f'] + wander(n, note.get('wander', 0.0), rng)) / SR + rng.uniform(0, 2 * np.pi))
     return out
