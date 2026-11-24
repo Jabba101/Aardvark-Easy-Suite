@@ -41,7 +41,26 @@ def find_notes(takes, n_max=24, lo=150, hi=12000, prominence=12.0, window=(0.2, 
         if len(notes) >= n_max: break
     return sorted(notes)
 
-def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.01, swell_max=0.3, bw=10.0):
+LOW_EDGES = [40, 150] + hat.EDGES     # (cymbals: the wash reaches down to 40 Hz - the ride's low body under its sustain)
+
+def band_power(y, lo, hi, frames):
+    z = sosfiltfilt(butter(4, [lo, min(hi, 23900)], 'band', fs=SR, output='sos'), y)
+    e = np.convolve(z * z, np.ones(48) / 48, 'same'); e = e[:frames * 48:48]
+    return np.pad(e, (0, frames - len(e)))
+
+def correct(name, takes, seconds, seeds=(11, 12, 13, 14)):
+    """Closed loop: render the model, compare each band's power over time with the takes, and put the difference
+    into the wash (the notes stay as fitted). Fixes what the note removal took out too greedily."""
+    p = load(name); wash = hat.load(p['wash']); edges = wash['edges']; env = np.array(wash['env']); frames = env.shape[1]
+    mods = [render(name, 0.8, seed=sd, length=seconds) for sd in seeds]
+    for k, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
+        pr = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in takes], 0))
+        pm = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in mods], 0))
+        env[k] = np.maximum(env[k] + (pr - pm), env[k] * 0.001)
+    wash['env'] = env.tolist(); json.dump(wash, open(FIT % p['wash'], 'w')); hat._cache.pop(p['wash'], None)
+
+def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.01, swell_max=0.3, bw=10.0,
+        edges=None, correct_iters=3):
     takes = []
     for fpath in files:
         x, sr = sf.read(fpath); assert sr == SR
@@ -53,7 +72,7 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
     tmp = []
     for i, m in enumerate(takes):
         pth = '/home/claude/snare/rec/_take_%s_%d.wav' % (name, i); sf.write(pth, np.concatenate([np.zeros(int(0.05 * SR)), m]), SR, subtype='FLOAT'); tmp.append(pth)
-    hat.fit_takes(tmp, name + '_wash', seconds, like=like)
+    hat.fit_takes(tmp, name + '_wash', seconds, like=like, edges=edges or LOW_EDGES)
     wash = hat.load(name + '_wash'); edges = wash['edges']
     env = np.array(wash['env']); colour = np.array(wash['colour'])
     fq = np.fft.rfftfreq(hat.NFFT, 1 / SR)
@@ -101,6 +120,7 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
     json.dump(wash, open(FIT % (name + '_wash'), 'w')); hat._cache.pop(name + '_wash', None)
     json.dump({'notes': out_notes, 'swells': swells, 'step': STEP, 'wash': name + '_wash', 'slopeT': wash['slopeT'], 'slopeSegs': wash['slopeSegs'],
                'edges': edges, 'takes': len(takes)}, open(FIT % name, 'w')); _cache.pop(name, None)
+    for it in range(correct_iters): correct(name, takes, seconds)
     # how much of the ring (after the attack) the notes carry
     tot = np.mean([np.sum(t[int(0.2 * SR):] ** 2) for t in takes]) / SR
     nt = sum(np.sum(np.array(n['env'])[int(0.2 * SR / STEP):] ** 2 / 2) * STEP / SR for n in out_notes)

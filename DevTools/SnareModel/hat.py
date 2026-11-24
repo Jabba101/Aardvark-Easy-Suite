@@ -120,7 +120,7 @@ def smooth_env(e, start_ms=2.0, grow=0.06, top_ms=60.0):
         out[i] = d[max(0, i - h):i + h + 1].mean()
     return 10 ** (out / 10)
 
-def fit_splash(path, name, start, end, like='HatLoose', seconds=3.0):
+def fit_splash(path, name, start, end, like='HatLoose', seconds=3.0, edges=None):
     """A splash / open hat: one long event (the hats opened and left to ring). Its own colour and long per-band fades;
     how hit strength changes it is borrowed from a closed set (`like`) - one splash can't show that."""
     x, sr = sf.read(path); m = x.mean(axis=1) if x.ndim > 1 else x
@@ -131,19 +131,22 @@ def fit_splash(path, name, start, end, like='HatLoose', seconds=3.0):
     def benv(lo, hi):
         z = sosfiltfilt(butter(4, [lo, min(hi, 23900)], 'band', fs=SR, output='sos'), seg)
         e = np.convolve(z * z, np.ones(48) / 48, 'same'); return e[:frames * 48:48]
-    env = np.array([smooth_env(benv(lo, hi)) for lo, hi in zip(EDGES[:-1], EDGES[1:])])
+    E = edges or EDGES
+    env = np.array([smooth_env(benv(lo, hi)) for lo, hi in zip(E[:-1], E[1:])])
     sp = np.mean([np.abs(np.fft.rfft(seg[k:k + NFFT] * np.hanning(NFFT))) ** 2 for k in range(0, int(0.4 * SR), NFFT // 2)], axis=0)
     fq = np.fft.rfftfreq(NFFT, 1 / SR); colour = np.zeros_like(sp)
-    for lo, hi in zip(EDGES[:-1], EDGES[1:]):
+    for lo, hi in zip(E[:-1], E[1:]):
         k = (fq >= lo) & (fq < hi); colour[k] = sp[k] / sp[k].mean()
     base = load(like)
-    out = {'edges': EDGES, 'env': env.tolist(), 'colour': colour.tolist(), 'slopes': base['slopes'], 'slopeT': base['slopeT'],
+    extra = len(E) - len(base['edges'])          # (extra low bands borrow the lowest band's strength response)
+    slT = [base['slopeT'][0]] * extra + base['slopeT']; sl = [base['slopes'][0]] * extra + base['slopes']
+    out = {'edges': E, 'env': env.tolist(), 'colour': colour.tolist(), 'slopes': sl, 'slopeT': slT,
            'slopeSegs': base['slopeSegs'], 'refDb': float(20 * np.log10(np.abs(seg[:480]).max())), 'hits': 1, 'loudHits': 1}
     json.dump(out, open('/home/claude/snare/fit/%s.json' % name, 'w'))
     e = 10 * np.log10(env.sum(axis=0) + 1e-20); e -= e.max()
     print('%s: falls 20 dB by %.0f ms, 40 dB by %.0f ms' % (name, np.argmax(e < -20), np.argmax(e < -40)))
 
-def fit_takes(files, name, seconds, like='HatTip', channel=0):
+def fit_takes(files, name, seconds, like='HatTip', channel=0, edges=None):
     """A cymbal from several takes of the same stroke: each take's band envelopes (smoothed) and colour, power-averaged.
     Left channel only by default (spaced overheads comb-filter when summed). Strength response borrowed from `like`."""
     fits = []
@@ -152,7 +155,7 @@ def fit_takes(files, name, seconds, like='HatTip', channel=0):
         m = x[:, channel] if x.ndim > 1 else x
         m = np.concatenate([np.zeros(int(0.05 * SR)), m, np.zeros(int((seconds + 0.2) * SR))])
         tmp = '/home/claude/snare/rec/_take_%s_%d.wav' % (name, k); sf.write(tmp, m, SR, subtype='PCM_24')
-        fit_splash(tmp, '_%s_%d' % (name, k), 0, len(m) / SR, like=like, seconds=seconds)
+        fit_splash(tmp, '_%s_%d' % (name, k), 0, len(m) / SR, like=like, seconds=seconds, edges=edges)
         fits.append(load('_%s_%d' % (name, k)))
     p = dict(fits[0])
     p['env'] = np.mean([np.array(q['env']) for q in fits], 0).tolist()
