@@ -1,0 +1,27 @@
+Sonor Designer 20" x 16" maple kick - recorded 24 November 2026 in the
+better room. Tama Iron Cobra pedal, synthetic beater. The user's own
+recordings: keep the repo private.
+
+Kick_In_1-5         mic inside the drum (stereo file, but L and R are
+                    practically the same signal - correlation 1.00)
+Kick_Overheads_1-5  the same 5 hits on the overheads (spaced pair)
+10 files, WAV -> FLAC 24-bit, verified bit-identical. 48 kHz.
+All 5 hits are about the same strength (peaks within about 1 dB) - his
+"standard setting". Kick_In_4 just touches the limiter.
+
+MEASURED (left channel)
+  Pitch: about 52 Hz at the hit (inside mic; overheads about 55 Hz),
+    settling to about 47 Hz as it rings (overheads, 4 of 5 takes) - the
+    usual kick pitch drop as the head relaxes.
+  Inside mic: short and deep - down 40 dB in about 90-113 ms. Nearly all
+    the energy below 150 Hz; 1-5 kHz about -22 dB of the total and very
+    little above 5 kHz (no beater click - he doesn't close-mic the batter,
+    and the synthetic beater sounds like felt from here).
+  Overheads: ring longer (down 40 dB at about 190-215 ms) and hear much
+    more 150 Hz-1 kHz (the shell and the room) - about -3.4 dB of the
+    total, against about -14.6 dB inside.
+  Peak about 9 ms after the file starts on both (the files start just
+    before the hit).
+
+Still wanted, if time allows: some softer hits (double-pedal runs vary in
+strength).
