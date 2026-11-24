@@ -43,6 +43,32 @@ def find_notes(takes, n_max=24, lo=150, hi=12000, prominence=12.0, window=(0.2, 
 
 LOW_EDGES = [40, 150] + hat.EDGES     # (cymbals: the wash reaches down to 40 Hz - the ride's low body under its sustain)
 
+CLICK_MS = 4.0
+
+def fit_click(takes):
+    """The stick's strike: a minimum-phase click with the takes' average spectrum over their first CLICK_MS (all
+    frequencies arriving together, as a real stroke's do - random-phase noise of the same energy has a blunter
+    peak). Scaled to that energy; the closed-loop correction then takes it back out of the wash's first moments."""
+    n = int(CLICK_MS / 1000 * SR); N = 4096
+    mag = np.sqrt(np.mean([np.abs(np.fft.rfft(y[:n] * np.hanning(2 * n)[n:], N)) ** 2 for y in takes], 0)) + 1e-9
+    cep = np.fft.irfft(np.log(mag), N); w = np.zeros(N); w[0] = 1; w[1:N // 2] = 2; w[N // 2] = 1
+    mp = np.fft.irfft(np.exp(np.fft.rfft(cep * w, N)), N)[:2 * n]
+    mp *= np.hanning(4 * n)[2 * n:]
+    e_real = np.mean([np.sum(y[:n] ** 2) for y in takes]); mp *= np.sqrt(e_real / np.sum(mp ** 2))
+    return mp
+
+def set_click_gain(name, takes, seeds=(21, 22, 23, 24)):
+    """Set the click's level so the model's strike peak matches the takes' (the wash already carries most of the
+    first moments' energy; the click adds the coherence that makes the peak)."""
+    p = load(name); real = np.mean([20 * np.log10(np.abs(y[:480]).max()) for y in takes])
+    lo, hi = 0.0, 1.0
+    for _ in range(12):
+        g = (lo + hi) / 2; p['clickGain'] = g; _cache[name] = p
+        mod = np.mean([20 * np.log10(np.abs(render(name, 0.8, seed=sd, length=0.05)).max()) for sd in seeds])
+        if mod > real: hi = g
+        else: lo = g
+    p['clickGain'] = (lo + hi) / 2; json.dump(p, open(FIT % name, 'w')); _cache.pop(name, None)
+
 def band_power(y, lo, hi, frames):
     z = sosfiltfilt(butter(4, [lo, min(hi, 23900)], 'band', fs=SR, output='sos'), y)
     e = np.convolve(z * z, np.ones(48) / 48, 'same'); e = e[:frames * 48:48]
@@ -74,6 +100,9 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
         pth = '/home/claude/snare/rec/_take_%s_%d.wav' % (name, i); sf.write(pth, np.concatenate([np.zeros(int(0.05 * SR)), m]), SR, subtype='FLOAT'); tmp.append(pth)
     hat.fit_takes(tmp, name + '_wash', seconds, like=like, edges=edges or LOW_EDGES)
     wash = hat.load(name + '_wash'); edges = wash['edges']
+    # strength: a softer stroke is quieter THROUGHOUT (its tail follows its start). The hats' borrowed rule let soft
+    # strokes keep relatively more tail, so in playing the wash built up behind the strokes (user: "saturated").
+    wash['slopeT'] = [[r[0]] * len(r) for r in wash['slopeT']]
     env = np.array(wash['env']); colour = np.array(wash['colour'])
     fq = np.fft.rfftfreq(hat.NFFT, 1 / SR)
     k0 = int(settle * SR / STEP)
@@ -120,7 +149,10 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
     json.dump(wash, open(FIT % (name + '_wash'), 'w')); hat._cache.pop(name + '_wash', None)
     json.dump({'notes': out_notes, 'swells': swells, 'step': STEP, 'wash': name + '_wash', 'slopeT': wash['slopeT'], 'slopeSegs': wash['slopeSegs'],
                'edges': edges, 'takes': len(takes)}, open(FIT % name, 'w')); _cache.pop(name, None)
-    for it in range(correct_iters): correct(name, takes, seconds)
+    p_ = load(name); p_['click'] = fit_click(takes).tolist(); json.dump(p_, open(FIT % name, 'w')); _cache.pop(name, None)
+    for it in range(correct_iters):
+        correct(name, takes, seconds)
+        set_click_gain(name, takes)
     # how much of the ring (after the attack) the notes carry
     tot = np.mean([np.sum(t[int(0.2 * SR):] ** 2) for t in takes]) / SR
     nt = sum(np.sum(np.array(n['env'])[int(0.2 * SR / STEP):] ** 2 / 2) * STEP / SR for n in out_notes)
@@ -176,6 +208,8 @@ def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
         # (a whisper of pitch wander, so repeated hits aren't identical copies)
         f = note['f'] * (1 + rng.normal(0, 2e-5))
         out += a * np.cos(2 * np.pi * np.cumsum(f + wander(n, note.get('wander', 0.0), rng)) / SR + rng.uniform(0, 2 * np.pi))
+    if 'click' in p:
+        c = np.array(p['click']) * p.get('clickGain', 1.0) * 10 ** (rel_db * 1.1 / 20); out[:len(c)] += c[:n]     # (harder = a little sharper)
     for note in p.get('swells', []):
         env = np.array(note['envs'][rng.integers(len(note['envs']))]); te = np.arange(len(env)) * p['step'] / SR
         u = np.exp(rng.uniform(np.log(0.7), np.log(1.4)))          # (its swell earlier or later, this hit)
@@ -184,4 +218,40 @@ def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
         sl = np.interp(t, mids, p['slopeT'][k])
         a = np.interp(tw, te, env, right=0.0) * 10 ** (sl * rel_db / 20)
         out += a * np.cos(2 * np.pi * np.cumsum(note['f'] + wander(n, note.get('wander', 0.0), rng)) / SR + rng.uniform(0, 2 * np.pi))
+    return out
+
+
+def play(events, length, seed=1, merge_hz=4.0):
+    """One cymbal played several times: events = [(time_s, fit_name, velocity), ...] (strokes may differ - bow,
+    bell, crash - on the same cymbal). Each note of the cymbal is ONE resonator: every stroke feeds energy into it
+    (its envelopes add as power) and it keeps one pitch wander - instead of a separate copy of the note per hit,
+    whose drifting copies would beat against each other (a dense warble that sounds like saturation).
+    The wash (noise) still adds stroke by stroke, as real metal noise does."""
+    rng = np.random.default_rng(seed); n = int(length * SR); t = np.arange(n) / SR
+    out = np.zeros(n)
+    osc = []        # [{'f', 'wander', 'power': array}]
+    for k, (t0, name, vel) in enumerate(events):
+        p = load(name); i0 = int(t0 * SR); m = n - i0
+        if m <= 0: continue
+        w = hat.render(p['wash'], velocity=vel, seed=seed * 1000 + k, length=m / SR)
+        out[i0:i0 + len(w)] += w[:m]
+        v = hat.V_REF * (max(vel, 1e-3) / hat.V_REF); rel_db = 30 * np.log10(v / hat.V_REF)
+        if 'click' in p:
+            c = np.array(p['click'])[:m] * p.get('clickGain', 1.0) * 10 ** (rel_db * 1.1 / 20); out[i0:i0 + len(c)] += c
+        edges = p['edges']; mids = [0.001 * (a + b) / 2 for a, b in p['slopeSegs']]; tl = t[:m]
+        for note in p['notes'] + p.get('swells', []):
+            if 'envs' in note:
+                env = np.array(note['envs'][rng.integers(len(note['envs']))]); u = np.exp(rng.uniform(np.log(0.7), np.log(1.4)))
+                tw = np.where(tl < 0.05, tl, 0.05 + (tl - 0.05) / u)
+            else:
+                env = np.array(note['env']); tw = tl
+            te = np.arange(len(env)) * p['step'] / SR
+            b = int(np.clip(np.searchsorted(edges, note['f']) - 1, 0, len(edges) - 2))
+            a = np.interp(tw, te, env, right=0.0) * 10 ** (np.interp(tl, mids, p['slopeT'][b]) * rel_db / 20)
+            o = next((q for q in osc if abs(q['f'] - note['f']) < merge_hz), None)
+            if o is None:
+                o = {'f': note['f'], 'wander': note.get('wander', 0.0), 'power': np.zeros(n)}; osc.append(o)
+            o['power'][i0:] += a ** 2
+    for o in osc:
+        out += np.sqrt(o['power']) * np.cos(2 * np.pi * np.cumsum(o['f'] + wander(n, o['wander'], rng)) / SR + rng.uniform(0, 2 * np.pi))
     return out

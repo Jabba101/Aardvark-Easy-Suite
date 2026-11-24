@@ -1185,3 +1185,17 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   time with the takes, put the difference into the wash. Late bands now mostly within ~1 dB. Scores: tip 0.7,
   bell 0.7, crash 1.2 dB typical (takes vs each other 1.2-1.5). Leftover: 40-150 Hz about 10 dB strong in the
   first 0.3 s on tip / bell - about 40 dB under the main band, inaudible. Sent v5.
+- USER on v5: the A/B good, but the model GROOVE sounded saturated on the normal ride strokes. Sent a real
+  ride loop (another cymbal, 128 bpm) as a reference for playing dynamics and wash build-up behind strokes:
+  Recordings/Reference_Ride_Loop_128_OtherCymbal.flac. Its strokes rise ~27 dB above the wash just before them,
+  ~10 dB of stroke dynamics (accented quarters, quieter between). The model groove: only ~14 dB.
+  Causes and fixes: (1) the model's strike was 2-2.5 dB soft for its own ring (random-phase noise = blunt
+  peak): added a measured minimum-phase stick CLICK (fit_click, first 4 ms spectrum) with its level set so the
+  strike peak matches (set_click_gain; tip 0.38, bell / crash 0 - already sharp enough). Ring at 0.2 s vs
+  strike: real -20.7, model -19.9 (was -18.1). (2) The hats' borrowed strength rule let soft strokes keep
+  relatively more tail -> wash piled up: now softer = quieter throughout (tail slope = start slope).
+  (3) cymbal.play(events): one resonator per note shared by every stroke (bow / bell / crash on one cymbal),
+  instead of a copy per hit whose drifting copies beat. On the loop's own pattern: model 15 dB stroke-over-
+  wash vs 17 dB for the user's real Meinl takes summed linearly (the Meinl is a much washier ride than the loop's
+  cymbal - 27 dB there). Scores: tip 1.1, bell 0.7, crash 1.2 dB. Sent Ride_Model_LoopPattern.wav,
+  Ride_RealTakes_LoopPattern.wav, Ride_Model_Groove_v6.wav, Ride_Real_vs_Model_v6.wav.
