@@ -142,3 +142,21 @@ def fit_splash(path, name, start, end, like='HatLoose', seconds=3.0):
     json.dump(out, open('/home/claude/snare/fit/%s.json' % name, 'w'))
     e = 10 * np.log10(env.sum(axis=0) + 1e-20); e -= e.max()
     print('%s: falls 20 dB by %.0f ms, 40 dB by %.0f ms' % (name, np.argmax(e < -20), np.argmax(e < -40)))
+
+def fit_takes(files, name, seconds, like='HatTip', channel=0):
+    """A cymbal from several takes of the same stroke: each take's band envelopes (smoothed) and colour, power-averaged.
+    Left channel only by default (spaced overheads comb-filter when summed). Strength response borrowed from `like`."""
+    fits = []
+    for k, f in enumerate(files):
+        x, sr = sf.read(f); assert sr == SR
+        m = x[:, channel] if x.ndim > 1 else x
+        m = np.concatenate([np.zeros(int(0.05 * SR)), m, np.zeros(int((seconds + 0.2) * SR))])
+        tmp = '/home/claude/snare/rec/_take_%s_%d.wav' % (name, k); sf.write(tmp, m, SR, subtype='PCM_24')
+        fit_splash(tmp, '_%s_%d' % (name, k), 0, len(m) / SR, like=like, seconds=seconds)
+        fits.append(load('_%s_%d' % (name, k)))
+    p = dict(fits[0])
+    p['env'] = np.mean([np.array(q['env']) for q in fits], 0).tolist()
+    p['colour'] = np.mean([np.array(q['colour']) for q in fits], 0).tolist()
+    p['refDb'] = float(np.mean([q['refDb'] for q in fits])); p['hits'] = len(fits)
+    json.dump(p, open('/home/claude/snare/fit/%s.json' % name, 'w')); _cache.pop(name, None)
+    return p

@@ -1146,3 +1146,14 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   power, a 23 Hz level flutter (12 dB above the real hat's at that rate). Now sqrt-Hann (power-complementary):
   flutter gone (54.4 vs real 56.1). Scores: closed 1.3-1.6 dB typical, open 0.5. What remains: the real hat
   has MORE slow wobble (5-20 Hz, the two cymbals clashing) - the model is smoother there. Sent v3 files.
+- USER: hats v3 "good". RIDE (Meinl 22"): the noise engine alone smeared its clear notes (the 3.29 kHz ping came
+  out as a band of noise). NEW cymbal.py = NOTES + WASH: find_notes picks the 24 most prominent narrow peaks
+  (>12 dB above +-100 Hz), each a ringing resonator with its own measured envelope (complex demodulation, 4 Hz,
+  power-averaged over the takes; trusted from 50 ms - the strike's burst rings through the narrow filter before
+  that, so it rises in from nothing); the wash = hat.fit_takes with each note's power taken out of its band and
+  its peak flattened out of the colour. (First try subtracted the notes from the waveform: the strike's ringing
+  ADDED energy - dropped.) Notes carry 63% (tip) / 71% (bell) / 24% (crash) of the sound after the attack.
+  Scores: tip 1.1, bell 1.0, crash 1.8 dB typical (takes vs each other 1.2-1.5). 3.29 kHz line now pure
+  (tip -0.4 dB vs real -2.4: a little purer than the real one). Fits RideMTip/Bell/Crash (+ _wash) in
+  DevTools/CymbalModel/fit. Sent Ride_Real_vs_Model.wav (real then model: tip x3, bell x3, crash x2) and
+  Ride_Model_Groove.wav (swung quarters, bell accents, crash-ride at the end).

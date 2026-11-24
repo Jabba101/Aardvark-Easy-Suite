@@ -1,0 +1,113 @@
+"""A cymbal = its clear notes (partials: ringing resonators at fixed pitches, each with its own measured swell and
+fade) + the wash underneath (hat.py's measured noise, fitted on the takes with those notes taken out).
+
+    fit(files, name, seconds)        -> fit/<name>.json (notes) and fit/<name>_wash.json (noise)
+    render(name, velocity, seed, length)
+Left channel only by default (the spaced overheads comb-filter when summed).
+"""
+import sys, json, numpy as np, soundfile as sf
+sys.path.insert(0, '/home/claude/snare/tools')
+import hat
+from scipy.signal import butter, sosfiltfilt
+
+SR = 48000
+STEP = 480           # note envelopes in 10 ms steps
+FIT = '/home/claude/snare/fit/%s.json'
+
+def onset(m):
+    a = np.abs(m); return max(int(np.argmax(a > a.max() * 0.12)) - 24, 0)
+
+def demod(y, f, bw=4.0):
+    """The note at f as a slowly changing complex amplitude: y shifted down by f, low-passed to bw Hz."""
+    t = np.arange(len(y)) / SR
+    z = y * np.exp(-2j * np.pi * f * t)
+    sos = butter(2, bw, 'low', fs=SR, output='sos')
+    return 2 * (sosfiltfilt(sos, z.real) + 1j * sosfiltfilt(sos, z.imag))
+
+def find_notes(takes, n_max=24, lo=150, hi=12000, prominence=12.0, window=(0.2, 2.2)):
+    """Clear notes: narrow peaks in the takes' averaged long-window spectrum standing well above their surroundings."""
+    a, b = int(window[0] * SR), int(window[1] * SR)
+    P = np.mean([np.abs(np.fft.rfft(y[a:b] * np.hanning(b - a))) ** 2 for y in takes], 0)
+    f = np.fft.rfftfreq(b - a, 1 / SR); d = 10 * np.log10(P + 1e-30)
+    df = f[1]; w = int(100 / df)                     # (surroundings: +-100 Hz)
+    cands = []
+    for k in range(1, len(f) - 1):
+        if not (lo < f[k] < hi) or d[k] < d[k - 1] or d[k] < d[k + 1]: continue
+        base = np.median(d[max(0, k - w):k + w])
+        if d[k] - base > prominence: cands.append((d[k], f[k], d[k] - base))
+    cands.sort(reverse=True); notes = []
+    for lvl, fk, pr in cands:
+        if all(abs(fk - g) > 8 for g in notes): notes.append(fk)
+        if len(notes) >= n_max: break
+    return sorted(notes)
+
+def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.05):
+    takes = []
+    for fpath in files:
+        x, sr = sf.read(fpath); assert sr == SR
+        m = x[:, channel] if x.ndim > 1 else x
+        m = m[onset(m):]; m = np.pad(m, (0, max(0, int(seconds * SR) - len(m))))[:int(seconds * SR)]
+        takes.append(m)
+    notes = find_notes(takes, n_max=n_max, prominence=prominence)
+    # the wash first: the measured-noise engine on the whole takes (the notes are taken out of it below)
+    tmp = []
+    for i, m in enumerate(takes):
+        pth = '/home/claude/snare/rec/_take_%s_%d.wav' % (name, i); sf.write(pth, np.concatenate([np.zeros(int(0.05 * SR)), m]), SR, subtype='FLOAT'); tmp.append(pth)
+    hat.fit_takes(tmp, name + '_wash', seconds, like=like)
+    wash = hat.load(name + '_wash'); edges = wash['edges']
+    env = np.array(wash['env']); colour = np.array(wash['colour'])
+    fq = np.fft.rfftfreq(hat.NFFT, 1 / SR)
+    k0 = int(settle * SR / STEP)
+    out_notes = []
+    for f0 in notes:
+        # each take: refine the pitch (+-3 Hz); the note's envelope (trusted from `settle` on - before that the
+        # strike's broadband burst rings through the narrow filter; there it rises in from nothing)
+        fs_, envs = [], []
+        for y in takes:
+            seg = y[int(0.2 * SR):int(2.2 * SR)]
+            cand = np.arange(f0 - 3, f0 + 3.01, 0.25)
+            pw = [np.abs(np.sum(seg * np.exp(-2j * np.pi * c * np.arange(len(seg)) / SR))) for c in cand]
+            fi = float(cand[int(np.argmax(pw))]); fs_.append(fi)
+            envs.append(np.abs(demod(y, fi))[::STEP] ** 2)
+        e = np.sqrt(np.mean(envs, 0)); e[:k0] = e[k0] * np.arange(k0) / k0
+        fm = float(np.mean(fs_)); out_notes.append({'f': fm, 'env': e.tolist()})
+        # take the note out of the wash: its power out of its band's envelope, its peak out of the fine colour
+        bi = int(np.clip(np.searchsorted(edges, fm) - 1, 0, len(edges) - 2))
+        te = np.arange(env.shape[1]) / 1000.0
+        p_note = np.interp(te, np.arange(len(e)) * STEP / SR, e ** 2 / 2, right=0.0)
+        env[bi] = np.maximum(env[bi] - p_note, env[bi] * 0.1)
+        kk = (fq > fm - 15) & (fq < fm + 15); ring = (fq > fm - 80) & (fq < fm + 80) & ~kk
+        if ring.any(): colour[kk] = np.minimum(colour[kk], np.median(colour[ring]))
+    for lo, hi in zip(edges[:-1], edges[1:]):           # (keep each band's colour averaging 1 - the envelopes carry the level)
+        k = (fq >= lo) & (fq < hi); colour[k] /= colour[k].mean()
+    wash['env'] = env.tolist(); wash['colour'] = colour.tolist()
+    json.dump(wash, open(FIT % (name + '_wash'), 'w')); hat._cache.pop(name + '_wash', None)
+    json.dump({'notes': out_notes, 'step': STEP, 'wash': name + '_wash', 'slopeT': wash['slopeT'], 'slopeSegs': wash['slopeSegs'],
+               'edges': edges, 'takes': len(takes)}, open(FIT % name, 'w')); _cache.pop(name, None)
+    # how much of the ring (after the attack) the notes carry
+    tot = np.mean([np.sum(t[int(0.2 * SR):] ** 2) for t in takes]) / SR
+    nt = sum(np.sum(np.array(n['env'])[int(0.2 * SR / STEP):] ** 2 / 2) * STEP / SR for n in out_notes)
+    print('%s: %d notes (%s Hz); after the attack they carry %.0f%% of the sound' % (name, len(notes), ', '.join('%.0f' % n['f'] for n in out_notes[:10]) + (' ...' if len(out_notes) > 10 else ''), 100 * nt / tot))
+    return out_notes
+
+_cache = {}
+def load(name):
+    if name not in _cache: _cache[name] = json.load(open(FIT % name))
+    return _cache[name]
+
+def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
+    p = load(name); rng = np.random.default_rng(seed)
+    out = hat.render(p['wash'], velocity=velocity, seed=seed, length=length, feel=feel)
+    v = hat.V_REF * (max(velocity, 1e-3) / hat.V_REF) ** feel
+    rel_db = 30 * np.log10(v / hat.V_REF)
+    n = int(length * SR); t = np.arange(n) / SR
+    edges = p['edges']; mids = [0.001 * (a + b) / 2 for a, b in p['slopeSegs']]
+    for note in p['notes']:
+        env = np.array(note['env']); te = np.arange(len(env)) * p['step'] / SR
+        k = int(np.clip(np.searchsorted(edges, note['f']) - 1, 0, len(edges) - 2))
+        sl = np.interp(t, mids, p['slopeT'][k])
+        a = np.interp(t, te, env, right=0.0) * 10 ** (sl * rel_db / 20)
+        # (a whisper of pitch wander, so repeated hits aren't identical copies)
+        f = note['f'] * (1 + rng.normal(0, 2e-5))
+        out += a * np.cos(2 * np.pi * f * t + rng.uniform(0, 2 * np.pi))
+    return out
