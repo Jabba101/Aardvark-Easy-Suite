@@ -1285,3 +1285,8 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   Sent SD296_Real_vs_Model_7strengths.wav (each strength softest -> hard: an UNSEEN real take (take 3), then the
   model) and SD296_Model_Playing.wav (backbeat with ghost notes, then a crescendo roll).
   Still open: the wire-pulse rate measurement (126-937 Hz across strengths - not credible); overheads not modelled.
+- USER APPROVED the SD296 ("sounds good"); fit24/approved/SD296n.json. LATER (user): wider per-hit RANDOMISATION -
+  no "machine-gun" repeats; every human hit is fractionally different. Now only the wire noise varies; the rings are
+  identical per strength layer. Plan: measure the real variation from the 6 takes per strength (ring balance,
+  attack shape, wire level, peak) and draw each stroke from it - like the China's noteJitterDb.
+- NEXT: side stick (SD296, 4 strengths x 6, close + overheads), then kick (two beaters), then toms.
