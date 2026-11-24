@@ -58,7 +58,7 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
     env = np.array(wash['env']); colour = np.array(wash['colour'])
     fq = np.fft.rfftfreq(hat.NFFT, 1 / SR)
     k0 = int(settle * SR / STEP)
-    out_notes, skipped = [], []
+    out_notes, skipped, swells = [], [], []
     for f0 in notes:
         # each take: refine the pitch (+-3 Hz); the note's envelope (trusted from `settle` (10 ms) on - before that the
         # strike's broadband burst rings through the narrow filter; there it rises in from nothing)
@@ -73,11 +73,15 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
         fm = float(np.mean(fs_))
         # a note that swells up well after the strike is energy moving around the cymbal, at a different moment on
         # every hit: as a fixed tone it would surface at the same point every time (like the cymbal touching its
-        # neighbour). Those stay in the wash.
+        # neighbour). Those become tones whose swell moves from hit to hit (below).
         a_, b_ = int(0.05 * SR / STEP), int(swell_max * SR / STEP)
         if e[b_:].max() > e[a_:b_].max() * 10 ** (1 / 20):   # (louder later than anywhere 50 ms - swell_max: it swells)
-            skipped.append(fm); continue
-        out_notes.append({'f': fm, 'env': e.tolist()})
+            # a SWELLING note: kept as a clean tone, but each take's own envelope is stored and every rendered hit
+            # picks one and moves its swell earlier or later (as the real hits do), so no hit has it in the same place
+            skipped.append(fm)
+            swells.append({'f': fm, 'envs': [np.sqrt(q).tolist() for q in envs]})
+        else:
+            out_notes.append({'f': fm, 'env': e.tolist()})
         # take the note out of the wash: its power out of its band's envelope, its peak out of the fine colour
         bi = int(np.clip(np.searchsorted(edges, fm) - 1, 0, len(edges) - 2))
         te = np.arange(env.shape[1]) / 1000.0
@@ -89,12 +93,12 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
         k = (fq >= lo) & (fq < hi); colour[k] /= colour[k].mean()
     wash['env'] = env.tolist(); wash['colour'] = colour.tolist()
     json.dump(wash, open(FIT % (name + '_wash'), 'w')); hat._cache.pop(name + '_wash', None)
-    json.dump({'notes': out_notes, 'step': STEP, 'wash': name + '_wash', 'slopeT': wash['slopeT'], 'slopeSegs': wash['slopeSegs'],
+    json.dump({'notes': out_notes, 'swells': swells, 'step': STEP, 'wash': name + '_wash', 'slopeT': wash['slopeT'], 'slopeSegs': wash['slopeSegs'],
                'edges': edges, 'takes': len(takes)}, open(FIT % name, 'w')); _cache.pop(name, None)
     # how much of the ring (after the attack) the notes carry
     tot = np.mean([np.sum(t[int(0.2 * SR):] ** 2) for t in takes]) / SR
     nt = sum(np.sum(np.array(n['env'])[int(0.2 * SR / STEP):] ** 2 / 2) * STEP / SR for n in out_notes)
-    print('%s: %d notes kept (%d swelling late left in the wash) (%s Hz); after the attack they carry %.0f%% of the sound' % (name, len(out_notes), len(skipped), ', '.join('%.0f' % n['f'] for n in out_notes[:10]) + (' ...' if len(out_notes) > 10 else ''), 100 * nt / tot))
+    print('%s: %d notes kept (%d swelling late: tones with a moving swell) (%s Hz); after the attack they carry %.0f%% of the sound' % (name, len(out_notes), len(skipped), ', '.join('%.0f' % n['f'] for n in out_notes[:10]) + (' ...' if len(out_notes) > 10 else ''), 100 * nt / tot))
     return out_notes
 
 _cache = {}
@@ -117,4 +121,12 @@ def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
         # (a whisper of pitch wander, so repeated hits aren't identical copies)
         f = note['f'] * (1 + rng.normal(0, 2e-5))
         out += a * np.cos(2 * np.pi * f * t + rng.uniform(0, 2 * np.pi))
+    for note in p.get('swells', []):
+        env = np.array(note['envs'][rng.integers(len(note['envs']))]); te = np.arange(len(env)) * p['step'] / SR
+        u = np.exp(rng.uniform(np.log(0.7), np.log(1.4)))          # (its swell earlier or later, this hit)
+        tw = np.where(t < 0.05, t, 0.05 + (t - 0.05) / u)
+        k = int(np.clip(np.searchsorted(edges, note['f']) - 1, 0, len(edges) - 2))
+        sl = np.interp(t, mids, p['slopeT'][k])
+        a = np.interp(tw, te, env, right=0.0) * 10 ** (sl * rel_db / 20)
+        out += a * np.cos(2 * np.pi * note['f'] * t + rng.uniform(0, 2 * np.pi))
     return out

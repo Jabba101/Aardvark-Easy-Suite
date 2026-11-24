@@ -1165,3 +1165,9 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   moment in every take (0.2 s in one, 1.4 s in the next); averaged into fixed tones they always surfaced at the
   same point. Rule: a note louder after swell_max (0.3 s) than anywhere in 50-300 ms stays in the WASH (13 of 24
   on the crash, none on tip / bell). Scores: tip 1.0, bell 1.1, crash 1.6 dB typical. Sent v2 files.
+- USER on v2: all good except the crash-ride "slightly rougher from about half a second". Measured: rougher than
+  real at 1-3 kHz after 0.5 s - the late-swelling notes left in the wash became narrow bands of noise (beating =
+  roughness). Now SWELLS: each is a clean tone; every take's envelope is stored and each rendered hit picks one
+  and moves its swell by x0.7-1.4 in time (after 50 ms), and the notes come out of the wash like the others.
+  Roughness 1-2 kHz now -2.3 vs real -1.9 (was -1.0); 2-3 kHz smoother than real. Crash 1.9 dB typical.
+  Sent Ride_Crash_Real_vs_Model_v3.wav (real, model x2, + one more model hit) and Ride_Model_Groove_v3.wav.
