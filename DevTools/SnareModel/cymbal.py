@@ -74,7 +74,7 @@ def band_power(y, lo, hi, frames):
     e = np.convolve(z * z, np.ones(48) / 48, 'same'); e = e[:frames * 48:48]
     return np.pad(e, (0, frames - len(e)))
 
-def correct(name, takes, seconds, seeds=tuple(range(11, 19)), limit_db=6.0):
+def correct(name, takes, seconds, seeds=tuple(range(11, 19)), limit_db=6.0, smooth_ms=5.0):
     """Closed loop: render the model, compare each band's power over time with the takes, and scale the wash by the
     smoothed ratio (the notes stay as fitted). Gentle on purpose: the ratio is smoothed (at least 5 ms, widening
     with time), limited to +-limit_db per pass, and the result smoothed again - frame-by-frame differences made
@@ -82,19 +82,19 @@ def correct(name, takes, seconds, seeds=tuple(range(11, 19)), limit_db=6.0):
     p = load(name); wash = hat.load(p['wash']); edges = wash['edges']; env = np.array(wash['env']); frames = env.shape[1]
     mods = [render(name, 0.8, seed=sd, length=seconds) for sd in seeds]
     for k, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
-        pr = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in takes], 0), start_ms=5.0)
-        pm = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in mods], 0), start_ms=5.0)
+        pr = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in takes], 0), start_ms=smooth_ms)
+        pm = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in mods], 0), start_ms=smooth_ms)
         wsh = np.maximum(env[k], 1e-30)
         # the wash's share of the model's band power: correct only what the wash can supply
         need = np.clip(pr - pm, -0.9 * wsh, None)
         r = (wsh + need) / wsh
         r_db = np.clip(10 * np.log10(r), -limit_db, limit_db)
         r = 10 ** (r_db / 10)
-        env[k] = hat.smooth_env(wsh * hat.smooth_env(r, start_ms=5.0), start_ms=3.0)
+        env[k] = hat.smooth_env(wsh * hat.smooth_env(r, start_ms=smooth_ms), start_ms=min(3.0, smooth_ms))
     wash['env'] = env.tolist(); json.dump(wash, open(FIT % p['wash'], 'w')); hat._cache.pop(p['wash'], None)
 
 def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.01, swell_max=0.3, bw=10.0,
-        edges=None, correct_iters=4):
+        edges=None, correct_iters=4, attack_iters=3, settle_low=0.025, low_hz=1000.0):
     takes = []
     for fpath in files:
         x, sr = sf.read(fpath); assert sr == SR
@@ -125,8 +125,12 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
             pw = [np.abs(np.sum(seg * np.exp(-2j * np.pi * c * np.arange(len(seg)) / SR))) for c in cand]
             fi = float(cand[int(np.argmax(pw))]); fs_.append(fi)
             envs.append(np.abs(demod(y, fi, bw))[::STEP] ** 2)
-        e = np.sqrt(np.mean(envs, 0)); e[:k0] = e[k0] * np.arange(k0) / k0
         fm = float(np.mean(fs_))
+        e = np.sqrt(np.mean(envs, 0))
+        # (the low notes bloom in after the strike on a real ride - the narrow tracker smears that away and would
+        # sound them at full strength under the stroke: they rise over settle_low instead)
+        kk0 = int((settle_low if fm < low_hz else settle) * SR / STEP); kk0 = max(kk0, 1)
+        e[:kk0] = e[kk0] * (np.arange(kk0) / kk0) ** 2
         # a note that swells up well after the strike is energy moving around the cymbal, at a different moment on
         # every hit: as a fixed tone it would surface at the same point every time (like the cymbal touching its
         # neighbour). Those become tones whose swell moves from hit to hit (below).
@@ -160,6 +164,11 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
     p_ = load(name); p_['click'] = fit_click(takes).tolist(); json.dump(p_, open(FIT % name, 'w')); _cache.pop(name, None)
     for it in range(correct_iters):
         correct(name, takes, seconds)
+        set_click_gain(name, takes)
+    # then the strike's first instants: finer smoothing (2 ms), more renders, so each stroke keeps its own shape
+    # (its low thud, the 0.6-1 kHz strike, the stick's definition) against the ring that follows
+    for it in range(attack_iters):
+        correct(name, takes, seconds, seeds=tuple(range(31, 47)), limit_db=6.0, smooth_ms=2.0)
         set_click_gain(name, takes)
     # how much of the ring (after the attack) the notes carry
     tot = np.mean([np.sum(t[int(0.2 * SR):] ** 2) for t in takes]) / SR
@@ -229,20 +238,35 @@ def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
     return out
 
 
-def play(events, length, seed=1, merge_hz=4.0):
+def play(events, length, seed=1, merge_hz=4.0, restrike_db=0.0):
     """One cymbal played several times: events = [(time_s, fit_name, velocity), ...] (strokes may differ - bow,
     bell, crash - on the same cymbal). Each note of the cymbal is ONE resonator: every stroke feeds energy into it
     (its envelopes add as power) and it keeps one pitch wander - instead of a separate copy of the note per hit,
     whose drifting copies would beat against each other (a dense warble that sounds like saturation).
-    The wash (noise) still adds stroke by stroke, as real metal noise does."""
+    The wash (noise) still adds stroke by stroke, as real metal noise does.
+    restrike_db: the stick landing on a cymbal that is already ringing damps what is there before adding its own
+    ring - each stroke turns everything already sounding down by this much (scaled by the stroke's strength, over
+    5 ms). 0 = rings simply pile up (a plain sum of hits)."""
     rng = np.random.default_rng(seed); n = int(length * SR); t = np.arange(n) / SR
     out = np.zeros(n)
     osc = []        # [{'f', 'wander', 'power': array}]
+    events = sorted(events, key=lambda e: e[0])
+    def damp_after(k):
+        # the gain applied to sound started by stroke k by every later stroke (amplitude), as a curve over time
+        g = np.ones(n)
+        if restrike_db <= 0: return g
+        for t1, _, v1 in events[k + 1:]:
+            i1 = int(t1 * SR)
+            if i1 >= n: break
+            d = 10 ** (-restrike_db * min(v1 / 0.9, 1.2) / 20); r = min(240, n - i1)
+            g[i1:i1 + r] *= np.linspace(1, d, r); g[i1 + r:] *= d
+        return g
     for k, (t0, name, vel) in enumerate(events):
         p = load(name); i0 = int(t0 * SR); m = n - i0
         if m <= 0: continue
         w = hat.render(p['wash'], velocity=vel, seed=seed * 1000 + k, length=m / SR)
-        out[i0:i0 + len(w)] += w[:m]
+        gk = damp_after(k)
+        out[i0:i0 + len(w)] += w[:m] * gk[i0:i0 + len(w)]
         v = hat.V_REF * (max(vel, 1e-3) / hat.V_REF); rel_db = 30 * np.log10(v / hat.V_REF)
         if 'click' in p:
             c = np.array(p['click'])[:m] * p.get('clickGain', 1.0) * 10 ** (rel_db * 1.1 / 20); out[i0:i0 + len(c)] += c
@@ -259,7 +283,7 @@ def play(events, length, seed=1, merge_hz=4.0):
             o = next((q for q in osc if abs(q['f'] - note['f']) < merge_hz), None)
             if o is None:
                 o = {'f': note['f'], 'wander': note.get('wander', 0.0), 'power': np.zeros(n)}; osc.append(o)
-            o['power'][i0:] += a ** 2
+            o['power'][i0:] += (a * gk[i0:]) ** 2
     for o in osc:
         out += np.sqrt(o['power']) * np.cos(2 * np.pi * np.cumsum(o['f'] + wander(n, o['wander'], rng)) / SR + rng.uniform(0, 2 * np.pi))
     return out

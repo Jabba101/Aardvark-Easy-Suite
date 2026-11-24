@@ -1208,3 +1208,15 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   3.0-3.1 (real 3.0; v6 3.2), fast flicker within ~0.7 dB (v6 1-1.2 dB worse). Scores: tip 1.0, bell 0.5,
   crash 1.2. Sent Ride_Model_LoopPattern_v2.wav (+ _NoClick for an ears check of the stick click),
   Ride_Model_Groove_v7.wav.
+- USER on v7: "the overtone is too powerful in the model groove, as if the wash is still at fast tempo but the
+  strokes are slow tempo". Findings (strokeshape.py; loop pattern vs the user's real takes summed, median over
+  strokes - NB the first stroke at t=0 is a filter edge artifact, exclude it): real strokes have their own
+  shape against the ring that follows - low notes (150-600 Hz) quieter AT the stroke than after (-4 to -5 dB:
+  they bloom in), 0.6-1 kHz strike +6.7, stick definition 2-7 kHz +2.6-3.7. The model's were flatter (low notes
+  full from 10 ms; -1/-2, +4.0, +1.4-2.6). Re-strike damping (play(restrike_db), stick damps what is ringing)
+  added but barely matters (17 -> 18 dB): the bed is mostly the previous stroke's own ring. Fixes: low notes
+  (< 1 kHz) bloom in over 25 ms (settle_low); 3 extra attack correction passes at 2 ms smoothing (16 renders).
+  Result in playing: 150-300 -1.5 (real -3.8), 300-600 -2.0 (-5.2), 0.6-1k 3.5 (6.7), 2-4.5k 1.2 (2.8),
+  4.5-7k 2.7 (3.7) - better but still flatter than real. Scores tip 0.9, bell 0.6, crash 1.0. Single hits can't
+  show how this cymbal behaves when RIDDEN (re-strike physics) - asked the user for a short recording of the
+  Meinl itself being ridden. Sent Ride_Model_Groove_v8.wav, Ride_Model_LoopPattern_v3.wav.
