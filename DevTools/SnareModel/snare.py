@@ -118,7 +118,7 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
         tc = np.convolve(tc, np.ones(5) / 5, 'same')
         if not KICK: tc[fq < 150] = 0.0   # (a stick's tick has no deep thump: that's the rings' job)
         tick = coloured_noise(tc / (tc.max() + 1e-12), cn, rng) * tick_window(cn)
-        tick *= (tc.max()) * (velocity / v_ref) ** 2.2
+        tick *= (tc.max()) * (velocity / v_ref) ** 2.2 * p.get('tickScale', 1.0)
     else:
         tc = np.array(p['clickColour']); fq = np.linspace(0, SR / 2, len(tc))
         tc = tc * np.clip((fq - 1500.0) / 1500.0, 0, 1)

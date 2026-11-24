@@ -11,10 +11,10 @@ def score(d, seeds=(3, 4, 5)):
     pk = np.mean([20 * np.log10(np.abs(f).max()) for f in F]) - np.mean([20 * np.log10(np.abs(r).max()) for r in R])
     return np.sqrt(np.mean(d_ ** 2) + (pk / 2) ** 2), np.sqrt(np.mean(d_ ** 2)), pk
 GRID = {'minModeHz': (0.0, 90.0, 130.0, 175.0), 'wireRise': (0.0, 0.002, 0.004, 0.007, 0.010, 0.014, 0.020),
-        'ringRise': (0.0, 0.002, 0.004, 0.007, 0.010, 0.014)}
+        'ringRise': (0.0, 0.002, 0.004, 0.007, 0.010, 0.014), 'tickScale': (0.35, 0.5, 0.7, 1.0, 1.4)}
 for d in sys.argv[1:]:
     p = snare.FITS[d]
-    for k in GRID: p.setdefault(k, 0.0)
+    for k in GRID: p.setdefault(k, 1.0 if k == 'tickScale' else 0.0)
     p['pushMs'] = 0.0   # (the stick-push start overshoots - see PLAN; the rise is used)
     cur = score(d)
     for rnd in range(3):                      # (one setting at a time, three rounds)
@@ -27,5 +27,5 @@ for d in sys.argv[1:]:
                 if sc[0] < best[0][0] - 0.02: best = (sc, v)
             p[k] = best[1]; changed |= best[1] != keep; cur = best[0]
         if not changed: break
-    print('%-9s low rings from %.0f Hz, wires rise %.0f ms, rings rise %.0f ms -> score %.2f (typical %.1f, peak %+.1f)' % (d, p['minModeHz'], p['wireRise'] * 1000, p['ringRise'] * 1000, *cur))
+    print('%-9s low rings from %.0f Hz, wires rise %.0f ms, rings rise %.0f ms, tick x%.2f -> score %.2f (typical %.1f, peak %+.1f)' % (d, p['minModeHz'], p['wireRise'] * 1000, p['ringRise'] * 1000, p['tickScale'], *cur))
     json.dump(snare.FITS, open('/home/claude/snare/fit/%s.json' % snare.FITNAME, 'w'))

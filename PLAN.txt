@@ -1290,3 +1290,8 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   identical per strength layer. Plan: measure the real variation from the 6 takes per strength (ring balance,
   attack shape, wire level, peak) and draw each stroke from it - like the China's noteJitterDb.
 - NEXT: side stick (SD296, 4 strengths x 6, close + overheads), then kick (two beaters), then toms.
+- SIDE STICK (SD296, close mic "Top", 4 strengths): same pipeline, fit24/SS296.json. Hard refit from 2 ms
+  (from 3 ms the rings overshot: residual 9 dB louder than the hit). tune_attack now also scales the tick
+  (tickScale) - the stick across the rim is the side stick's peak. Scores (typical / takes' own spread):
+  Soft 2.7 / 1.9, Med 1.9 / 2.3, Med-Hard 2.5 / 1.4, Hard 1.8 / 1.1. Sent SideStick_Real_vs_Model.wav (unseen take
+  3, then model, soft -> hard) and SideStick_Model_Playing.wav (bossa-style pattern).
