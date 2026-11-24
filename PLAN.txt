@@ -1220,3 +1220,9 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   4.5-7k 2.7 (3.7) - better but still flatter than real. Scores tip 0.9, bell 0.6, crash 1.0. Single hits can't
   show how this cymbal behaves when RIDDEN (re-strike physics) - asked the user for a short recording of the
   Meinl itself being ridden. Sent Ride_Model_Groove_v8.wav, Ride_Model_LoopPattern_v3.wav.
+- USER APPROVED the ride as of v8 (Ride_Model_Groove_v8 / LoopPattern_v3): "a tiny amount of saturated rumble on
+  occasion (sounds random) that would not be heard if any other instrument is playing... I would prefer to use
+  this rather than risk losing the warm tones at the tail-end of the decays." KNOWN, ACCEPTED: occasional faint
+  low rumble. RULE for later work: never trade away the warm late tails to chase it. Approved fits copied to
+  DevTools/CymbalModel/fit/approved/ (RideMTip / Bell / Crash + _wash). Meinl ride-pattern recording: optional.
+  NEXT: the crashes (A Custom 17 / 18, Sweet K 19 / 20) with the same engine, then the China.
