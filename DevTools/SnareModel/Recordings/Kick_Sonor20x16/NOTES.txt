@@ -25,8 +25,8 @@ MEASURED (left channel)
 
 SOFT BEATER SET (second batch, same session)
 SoftBeater_In_* and SoftBeater_Overheads_*: Soft, Med, Hard - 6 takes
-each, per mic. 36 files, FLAC, verified bit-identical. (Beater type to
-confirm with the user.)
+each, per mic. 36 files, FLAC, verified bit-identical. Beater: a separate
+felt beater (not the standard synthetic one).
   - Inside Hard: all six pinned at -0.6 dB with the waveform flat-topped
     for up to 60 samples (1.25 ms) - the limiter squashing the first
     cycle. Use the overheads (not limited) for the hard hits' shape.
