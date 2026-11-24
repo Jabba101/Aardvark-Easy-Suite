@@ -1,0 +1,21 @@
+Side stick (cross-stick) on the user's snare - recorded 24 November 2026.
+The user's own recordings: keep the repo private while they are here.
+
+48 files, WAV -> FLAC 24-bit, verified bit-identical. 48 kHz stereo.
+Two mics: Top (close on the batter head) and OH (the overheads).
+Four strengths - Soft, Med, Med-Hard, Hard - 6 takes each, per mic.
+Snare: not yet confirmed (ask - SD296 steel or the Sonor maple).
+
+MEASURED (medians, left channel)
+  Strength steps are clean and in order, about 3-5 dB apart.
+    Top peaks: Soft -7.6..-5.0, Med -3.3..-2.2, Med-Hard -1.9..-1.1,
+    Hard -1.1..-0.5 dB (hot, but no peaks piled at a ceiling).
+  The "clock" tone: strongest at about 1.14 kHz (1.04-1.27 kHz) at every
+    strength and on both mics - the cross-stick's pitch.
+  Harder = more body: below 500 Hz rises steadily with strength (OH
+    -13.5 -> -10.0 dB of the total; Top -8.8 -> -7.0), and on Top Hard a
+    drum tone at about 269 Hz appears. The click stays put; the drum
+    underneath joins in.
+  Decay (down 40 dB): Top about 80 ms (soft) to 110 ms (hard);
+    OH about 150-170 ms - the overheads hear more of the shell's ring.
+  Peak about 1.5 ms (Top) / 2 ms (OH) after the start.
