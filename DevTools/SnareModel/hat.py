@@ -109,6 +109,16 @@ def render(name='HatClosed', velocity=0.8, seed=1, length=0.4, feel=1.0):
 if __name__ == '__main__' and sys.argv[1] == 'fit':
     fit(sys.argv[2], sys.argv[3], *[float(a) for a in sys.argv[4:6]])
 
+def smooth_env(e, start_ms=2.0, grow=0.06, top_ms=60.0):
+    """One take's 1 ms band powers carry that take's random flicker (2-6 dB jumps per ms); imposing it on new noise
+    sounds grainy ("bit-crushed"). Smooth in dB with a window that starts short (the attack stays sharp) and widens
+    with time (6% of the elapsed time, at most 60 ms)."""
+    d = 10 * np.log10(np.asarray(e) + 1e-30); out = np.empty_like(d)
+    for i in range(len(d)):
+        h = int(max(start_ms, min(top_ms, grow * i)) / 2)
+        out[i] = d[max(0, i - h):i + h + 1].mean()
+    return 10 ** (out / 10)
+
 def fit_splash(path, name, start, end, like='HatLoose', seconds=3.0):
     """A splash / open hat: one long event (the hats opened and left to ring). Its own colour and long per-band fades;
     how hit strength changes it is borrowed from a closed set (`like`) - one splash can't show that."""
@@ -120,7 +130,7 @@ def fit_splash(path, name, start, end, like='HatLoose', seconds=3.0):
     def benv(lo, hi):
         z = sosfiltfilt(butter(4, [lo, min(hi, 23900)], 'band', fs=SR, output='sos'), seg)
         e = np.convolve(z * z, np.ones(48) / 48, 'same'); return e[:frames * 48:48]
-    env = np.array([benv(lo, hi) for lo, hi in zip(EDGES[:-1], EDGES[1:])])
+    env = np.array([smooth_env(benv(lo, hi)) for lo, hi in zip(EDGES[:-1], EDGES[1:])])
     sp = np.mean([np.abs(np.fft.rfft(seg[k:k + NFFT] * np.hanning(NFFT))) ** 2 for k in range(0, int(0.4 * SR), NFFT // 2)], axis=0)
     fq = np.fft.rfftfreq(NFFT, 1 / SR); colour = np.zeros_like(sp)
     for lo, hi in zip(EDGES[:-1], EDGES[1:]):

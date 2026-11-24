@@ -1136,3 +1136,8 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   All hats were played at one strength, so the strength response is a plain default (strengthMeasured false):
   harder = louder, a little brighter at the start. NOTE: hat.py is measured-noise shaping, not resonators.
   Sent: HiHat_Real_vs_Model.wav (real, model alternating: tip, edge, foot x3, open x2), HiHat_Model_Groove.wav.
+- USER: the modelled open hat sounded "bit-crushed", not smooth. Cause: fit_splash used ONE take's 1 ms band powers,
+  which carry that take's random flicker (2.5 dB per ms) - imposed on fresh noise = grain. Fix: smooth_env in
+  hat.py (dB smoothing, window 2 ms at the attack growing to 60 ms) and HatOpen = power average of all four Wash
+  takes. Flicker now matches the real hat (hatrough.py); bands typically 0.5 dB, worst 1.2 (in-sample).
+  Sent HiHat_Open_Real_vs_Model_v2.wav (real, model x4) and HiHat_Model_Groove_v2.wav.
