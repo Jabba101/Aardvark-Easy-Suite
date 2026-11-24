@@ -1,6 +1,12 @@
 The user's own cymbal recordings for a future modelled cymbal set
-(experiment, not shipped). Recorded 24 November 2026. The audio is NOT in
-the repo (public) - the user keeps the original WAVs, as with the snare.
+(experiment, not shipped). Recorded 24 November 2026.
+
+The audio is in Recordings/ (the repo is private - keep it that way while
+these are here; the user's own recordings, not for release). 59 files,
+converted WAV -> FLAC 24-bit, verified bit-identical to the originals.
+Folders: HiHat_NewBeat14, Ride_PureAlloy22, China_Wuhan20, Crashes.
+In Crashes, files ending _Session2 are the second session (Sweet K 19, 20,
+the 19/20 double, and brush on 19 and 20).
 
 SETUP
   - Recorded in a dead room (the usual drum room has untreated walls and
