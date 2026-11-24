@@ -25,3 +25,10 @@ MEASURED (medians, left channel)
     on top - his "deader" 12" (deliberately; the pitch suits his use).
   Harder = brighter on every tom (1-5 kHz and above 5 kHz rise with
     strength), unlike the snare.
+  The 12"'s decay SHAPE (user: "the decay feels different"): its fundamental
+    holds nearly level for about 200 ms (hard: -2, -2, -4 dB at 50, 100,
+    200 ms) and then falls away; the 10"'s falls steadily from the start
+    (-4, -3, -8 ... -28 dB at 600 ms). Its overtones are weak from the very
+    start (med: -18 dB at 50 ms vs -13 dB on the 10"), so what you hear is
+    the plain note's hold-then-drop. The 14" holds too, but with more
+    overtones on top (overheads: 150 Hz-1 kHz about -6 dB, 12" about -13).
