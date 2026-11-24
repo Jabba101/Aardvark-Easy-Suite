@@ -10,7 +10,8 @@ def score(d, seeds=(3, 4, 5)):
     k = Rt > Rt.max() - 45; d_ = (Ft - Rt)[k]
     pk = np.mean([20 * np.log10(np.abs(f).max()) for f in F]) - np.mean([20 * np.log10(np.abs(r).max()) for r in R])
     return np.sqrt(np.mean(d_ ** 2) + (pk / 2) ** 2), np.sqrt(np.mean(d_ ** 2)), pk
-GRID = {'minModeHz': (0.0, 90.0, 130.0, 175.0), 'wireRise': (0.0, 0.002, 0.004, 0.007, 0.010, 0.014, 0.020),
+# (a kick's low end is real: only the lowest "rings" can be dropped there)
+GRID = {'minModeHz': ((0.0, 25.0, 35.0) if snare.KICK else (0.0, 90.0, 130.0, 175.0)), 'wireRise': (0.0, 0.002, 0.004, 0.007, 0.010, 0.014, 0.020),
         'ringRise': (0.0, 0.002, 0.004, 0.007, 0.010, 0.014), 'tickScale': (0.35, 0.5, 0.7, 1.0, 1.4)}
 for d in sys.argv[1:]:
     p = snare.FITS[d]

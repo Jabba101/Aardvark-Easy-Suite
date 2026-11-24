@@ -1296,3 +1296,11 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   Soft 2.7 / 1.9, Med 1.9 / 2.3, Med-Hard 2.5 / 1.4, Hard 1.8 / 1.1. Sent SideStick_Real_vs_Model.wav (unseen take
   3, then model, soft -> hard) and SideStick_Model_Playing.wav (bossa-style pattern).
 - USER APPROVED the side stick (fit24/approved/SS296.json). NEXT: kick.
+- KICK (Sonor 20x16, inside mic): KickStd24.json (synthetic beater, 1 strength) and KickFelt24.json (felt beater,
+  Soft / Med / Hard). Fit start 5 ms (best of 3 / 5 / 8 / 12 for every strength; 8 was the old default). Attack tuned
+  (tune_attack; for kicks minModeHz only 0 / 25 / 35 Hz - the low end is real): rings rise 7 ms on all.
+  Scores (typical / takes' own spread): Std 1.3 / 0.9, Felt Soft 2.5 / 1.0, Med 1.9 / 1.2, Hard 0.9 / 0.8 (Hard's
+  inside takes are limited - flat tops; the model matches them as recorded). Strength: felt = measured layers
+  (drumplay); synthetic beater = level only, gentle (FEEL 30%, the user's 7 Nov choice, not contradicted).
+  Sent Kick_Real_vs_Model.wav (unseen take 3 then model: Std, Felt Soft / Med / Hard) and Kick_Model_Playing.wav
+  (rock pattern + fill on the synthetic beater, then a feathered four on the felt).
