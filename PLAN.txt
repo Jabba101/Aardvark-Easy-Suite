@@ -1199,3 +1199,12 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   wash vs 17 dB for the user's real Meinl takes summed linearly (the Meinl is a much washier ride than the loop's
   cymbal - 27 dB there). Scores: tip 1.1, bell 0.7, crash 1.2 dB. Sent Ride_Model_LoopPattern.wav,
   Ride_RealTakes_LoopPattern.wav, Ride_Model_Groove_v6.wav, Ride_Real_vs_Model_v6.wav.
+- USER on v6: bells fine, but "a return of saturated crackle to the cymbal strokes - very lo-fi, not real".
+  Cause: the closed-loop correction (v5/v6) wrote noisy frame-by-frame differences (from only 4 renders) into
+  the wash, with a floor of 0.001: the wash jumped 50-140 dB between neighbouring ms at the attack - switching
+  on and off = crackle. Now gentle: ratio of smoothed powers (>= 5 ms, widening), limited to +-6 dB per pass,
+  8 renders, result smoothed again; 4 passes. Remaining jumps only 50-90 dB down in note-dominated bands.
+  In the strokes' first 30 ms the model now matches the user's real Meinl takes (loop pattern): spikiness
+  3.0-3.1 (real 3.0; v6 3.2), fast flicker within ~0.7 dB (v6 1-1.2 dB worse). Scores: tip 1.0, bell 0.5,
+  crash 1.2. Sent Ride_Model_LoopPattern_v2.wav (+ _NoClick for an ears check of the stick click),
+  Ride_Model_Groove_v7.wav.

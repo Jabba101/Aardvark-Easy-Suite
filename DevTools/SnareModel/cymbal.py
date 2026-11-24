@@ -74,19 +74,27 @@ def band_power(y, lo, hi, frames):
     e = np.convolve(z * z, np.ones(48) / 48, 'same'); e = e[:frames * 48:48]
     return np.pad(e, (0, frames - len(e)))
 
-def correct(name, takes, seconds, seeds=(11, 12, 13, 14)):
-    """Closed loop: render the model, compare each band's power over time with the takes, and put the difference
-    into the wash (the notes stay as fitted). Fixes what the note removal took out too greedily."""
+def correct(name, takes, seconds, seeds=tuple(range(11, 19)), limit_db=6.0):
+    """Closed loop: render the model, compare each band's power over time with the takes, and scale the wash by the
+    smoothed ratio (the notes stay as fitted). Gentle on purpose: the ratio is smoothed (at least 5 ms, widening
+    with time), limited to +-limit_db per pass, and the result smoothed again - frame-by-frame differences made
+    the wash flicker on and off at the attack (heard as crackle)."""
     p = load(name); wash = hat.load(p['wash']); edges = wash['edges']; env = np.array(wash['env']); frames = env.shape[1]
     mods = [render(name, 0.8, seed=sd, length=seconds) for sd in seeds]
     for k, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
-        pr = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in takes], 0))
-        pm = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in mods], 0))
-        env[k] = np.maximum(env[k] + (pr - pm), env[k] * 0.001)
+        pr = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in takes], 0), start_ms=5.0)
+        pm = hat.smooth_env(np.mean([band_power(y, lo, hi, frames) for y in mods], 0), start_ms=5.0)
+        wsh = np.maximum(env[k], 1e-30)
+        # the wash's share of the model's band power: correct only what the wash can supply
+        need = np.clip(pr - pm, -0.9 * wsh, None)
+        r = (wsh + need) / wsh
+        r_db = np.clip(10 * np.log10(r), -limit_db, limit_db)
+        r = 10 ** (r_db / 10)
+        env[k] = hat.smooth_env(wsh * hat.smooth_env(r, start_ms=5.0), start_ms=3.0)
     wash['env'] = env.tolist(); json.dump(wash, open(FIT % p['wash'], 'w')); hat._cache.pop(p['wash'], None)
 
 def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.01, swell_max=0.3, bw=10.0,
-        edges=None, correct_iters=3):
+        edges=None, correct_iters=4):
     takes = []
     for fpath in files:
         x, sr = sf.read(fpath); assert sr == SR
