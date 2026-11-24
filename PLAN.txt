@@ -1236,3 +1236,4 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   SK19 0.5 / 3.0, SK20 2.1 / 2.6. Fits CrashAC17/AC18/SK19/SK20 (+ _wash). Strength response is the rule
   (softer = quieter throughout) - brush takes (Sweet K) could measure it later. Sent Crashes_Real_vs_Model.wav
   (each crash: real, model x2) and Crashes_Model_Loud_then_Light.wav.
+- USER APPROVED the four crashes ("these are good"). Copied to fit/approved/. NEXT: the Wuhan 20" China.
