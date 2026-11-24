@@ -1,0 +1,27 @@
+Sonor Designer maple toms, 10", 12" and 14" - recorded 24 November 2026 in
+the better room. Aquarian twin-ply heads with built-in gaskets. The user's
+own recordings: keep the repo private.
+
+Toms_Sonor10/, Toms_Sonor12/, Toms_Sonor14/
+Close mic and overheads; Soft, Med, Hard - 6 takes each.
+108 files, WAV -> FLAC 24-bit, verified bit-identical. 48 kHz stereo.
+The hard close takes of the 10" and 14" all peak at -1.1 dB (the limiter's
+ceiling) but are barely flattened (2 samples at most) - fine to use.
+
+MEASURED (medians, left channel)
+  Pitch, settled (0.15-0.5 s after the hit) and at the strike (first 80 ms):
+    10":  about 137 Hz settled; strike 143 (soft) / 157 (med) / 164 (hard)
+    12":  about 108 Hz settled; strike 113 / 123 / 131
+    14":  about 88-92 Hz settled; strike 90 / 94 / 106
+    -> A clear pitch glide DOWN after the strike, bigger the harder the
+       hit (10" hard: about 164 -> 137 Hz, about 3 semitones). The model
+       must have it - and the snare did not show one.
+    Spacing: 10" to 12" about a major third; 12" to 14" about a minor third.
+  Length (close, down 40 dB): 10" about 0.65 s, 12" about 0.8 s,
+    14" about 0.76-0.83 s.
+  Overtones: the 12" has far fewer than the others - 150 Hz-1 kHz is about
+    -16 to -18 dB of the total on the close mic (10": about -3 to -8 dB).
+    So the 12" isn't shorter, but its ring is a plain low note with little
+    on top - his "deader" 12" (deliberately; the pitch suits his use).
+  Harder = brighter on every tom (1-5 kHz and above 5 kHz rise with
+    strength), unlike the snare.
