@@ -1304,3 +1304,6 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   (drumplay); synthetic beater = level only, gentle (FEEL 30%, the user's 7 Nov choice, not contradicted).
   Sent Kick_Real_vs_Model.wav (unseen take 3 then model: Std, Felt Soft / Med / Hard) and Kick_Model_Playing.wav
   (rock pattern + fill on the synthetic beater, then a feathered four on the felt).
+- USER APPROVED the kick. LATER (user): variation for very fast double-pedal speeds - simpler than the snare's
+  nuance ("kick is mostly a case of using leg or foot"): small per-stroke differences in timing, level, beater speed.
+- NEXT: toms 10 / 12 / 14 (close mic, Soft / Med / Hard x 6) - with the measured pitch glide.
