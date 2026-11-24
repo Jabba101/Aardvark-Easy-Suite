@@ -1253,3 +1253,18 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - USER RULE (24 Nov): "If there's a conflict, use today's uploads as the correct versions" - the 24 November
   recordings override the 7 November ones and anything fitted from them (old snare.py pitch lift, "softer =
   darker", old tom pitches, old kick fits).
+
+== DRUMS FROM THE 24 NOVEMBER RECORDINGS (started 24 Nov, late) ==
+- SD296 (close mic, 7 strengths x 6 takes). Tried cymbal.py on it: 3.2 dB typical - its slow note tracking suits
+  multi-second rings, not a snare's ~0.1 s rings in close pairs (202/226 Hz). Back to the ORIGINAL drum pipeline
+  (ESPRIT rings + wires + tick: residual.py, snare.py, score.py), re-fitted on today's takes: make_rec24.py builds
+  the two-hit files (rec/SD296n_<Strength>.wav), fits in fit24/SD296n.json (one fit per strength, each scored at
+  its own strength). roomfilter.py no longer needs the old bedroom scan (deader room now).
+  Scores (typical dB): Softest 5.5, Softer 4.1, Soft 3.6, Med_Soft 3.2, Med 1.4, Med_Hard 1.8, Hard 4.1.
+  Open problems: (1) every strength: a ~99 Hz "ring" (T60 80 ms) is the strike's low shove carried into the body -
+  60-120 Hz 11-12 dB too strong in the first 10 ms. Dropping rings < 150 Hz lost real low body (scores 5-9 dB);
+  letting them swell in over 10 ms (snare.py lowSwellHz, now OFF) helped soft hits but hurt Med (1.4 -> 2.4).
+  (2) soft hits' first 10 ms 5-11 dB too strong across bands (tick / ring start too hard for a soft stroke).
+  (3) the measured wire-pulse rate jumps 126-937 Hz between strengths - not a real wire rate; pulse_of is
+  probably locking onto rings. NEXT: fix (2) and (3), then decide how strength works: one fit per measured
+  strength, blended (today's data), instead of the old rules (pitch lift, softer = darker - both contradicted).

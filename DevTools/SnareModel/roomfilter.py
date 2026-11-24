@@ -2,7 +2,11 @@
 import json, numpy as np
 from scipy.signal import sosfilt
 SR = 48000
-scan = json.load(open('/home/claude/snare/fit/room_scan.json'))
+import os
+# (the 7 November bedroom scan; the 24 November recordings come from a deader room and don't use it - without the
+#  scan file there are simply no room resonances)
+_path = '/home/claude/snare/fit/room_scan.json'
+scan = json.load(open(_path)) if os.path.exists(_path) else {'freq': [0.0], 'avg': [0.0], 'agree': [0.0], 'peaks': []}
 fr = np.array(scan['freq']); avg = np.array(scan['avg']); agree = np.array(scan['agree'])
 
 def peaking(f, gain_db, q):

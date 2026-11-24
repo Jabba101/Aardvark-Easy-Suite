@@ -61,7 +61,11 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
         f_m = m['f'] * pitch; t60_m = t60 * pitch ** -0.5
         ph = 2 * np.pi * np.cumsum(f_m * lift) / SR + m['phase']
         # (the fit is only trusted from 3 ms on: during the stick contact each ring holds its 3 ms strength, rising in)
-        head += g * m['amp'] * np.exp(-6.9078 * np.maximum(t, p.get('contact', CONTACT)) / t60_m) * np.cos(ph)
+        ring = g * m['amp'] * np.exp(-6.9078 * np.maximum(t, p.get('contact', CONTACT)) / t60_m) * np.cos(ph)
+        # (24 Nov SD296: a ring below 150 Hz is mostly the strike's low shove carried on into the body - it swells in
+        #  over ~10 ms; sounding it at full strength at the strike made a thump 11-12 dB over the real first 10 ms)
+        if m['f'] * pitch < p.get('lowSwellHz', 0.0): ring = ring * np.where(t < 0.010, np.sin(0.5 * np.pi * t / 0.010) ** 2, 1.0)
+        head += ring
     # (the rings build up while the stick is on the head - about 3 ms)
     c = p.get('contact', CONTACT)
     ramp = np.where(t < c, np.sin(0.5 * np.pi * np.clip(t / c, 0, 1)) ** 2, 1.0)

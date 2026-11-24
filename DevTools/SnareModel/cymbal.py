@@ -113,14 +113,15 @@ def correct(name, takes, seconds, seeds=tuple(range(11, 19)), limit_db=6.0, smoo
     if notes_changed: json.dump(p, open(FIT % name, 'w')); _cache.pop(name, None)
 
 def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.01, swell_max=0.3, bw=10.0,
-        edges=None, correct_iters=4, attack_iters=3, settle_low=0.025, low_hz=1000.0):
+        edges=None, correct_iters=4, attack_iters=3, settle_low=0.025, low_hz=1000.0,
+        note_window=(0.2, 2.2)):
     takes = []
     for fpath in files:
         x, sr = sf.read(fpath); assert sr == SR
         m = x[:, channel] if x.ndim > 1 else x
         m = m[onset(m):]; m = np.pad(m, (0, max(0, int(seconds * SR) - len(m))))[:int(seconds * SR)]
         takes.append(m)
-    notes = find_notes(takes, n_max=n_max, prominence=prominence)
+    notes = find_notes(takes, n_max=n_max, prominence=prominence, window=note_window)
     # the wash first: the measured-noise engine on the whole takes (the notes are taken out of it below)
     tmp = []
     for i, m in enumerate(takes):
@@ -139,7 +140,7 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
         # strike's broadband burst rings through the narrow filter; there it rises in from nothing)
         fs_, envs = [], []
         for y in takes:
-            seg = y[int(0.2 * SR):int(2.2 * SR)]
+            seg = y[int(note_window[0] * SR):int(note_window[1] * SR)]
             cand = np.arange(f0 - 3, f0 + 3.01, 0.25)
             pw = [np.abs(np.sum(seg * np.exp(-2j * np.pi * c * np.arange(len(seg)) / SR))) for c in cand]
             fi = float(cand[int(np.argmax(pw))]); fs_.append(fi)
