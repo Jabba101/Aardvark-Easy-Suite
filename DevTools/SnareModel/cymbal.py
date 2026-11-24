@@ -241,6 +241,7 @@ def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
         k = int(np.clip(np.searchsorted(edges, note['f']) - 1, 0, len(edges) - 2))
         sl = np.interp(t, mids, p['slopeT'][k])
         a = np.interp(t, te, env, right=0.0) * 10 ** (sl * rel_db / 20)
+        if p.get('noteJitterDb', 0) > 0: a = a * 10 ** (rng.normal(0, p['noteJitterDb']) / 20)   # (this hit's balance of notes)
         # (a whisper of pitch wander, so repeated hits aren't identical copies)
         f = note['f'] * (1 + rng.normal(0, 2e-5))
         out += a * np.cos(2 * np.pi * np.cumsum(f + wander(n, note.get('wander', 0.0), rng)) / SR + rng.uniform(0, 2 * np.pi))
@@ -299,6 +300,7 @@ def play(events, length, seed=1, merge_hz=4.0, restrike_db=0.0):
             te = np.arange(len(env)) * p['step'] / SR
             b = int(np.clip(np.searchsorted(edges, note['f']) - 1, 0, len(edges) - 2))
             a = np.interp(tw, te, env, right=0.0) * 10 ** (np.interp(tl, mids, p['slopeT'][b]) * rel_db / 20)
+            if p.get('noteJitterDb', 0) > 0: a = a * 10 ** (rng.normal(0, p['noteJitterDb']) / 20)
             o = next((q for q in osc if abs(q['f'] - note['f']) < merge_hz), None)
             if o is None:
                 o = {'f': note['f'], 'wander': note.get('wander', 0.0), 'power': np.zeros(n)}; osc.append(o)
@@ -306,3 +308,17 @@ def play(events, length, seed=1, merge_hz=4.0, restrike_db=0.0):
     for o in osc:
         out += np.sqrt(o['power']) * np.cos(2 * np.pi * np.cumsum(o['f'] + wander(n, o['wander'], rng)) / SR + rng.uniform(0, 2 * np.pi))
     return out
+
+
+def set_note_jitter(name, files, channel=0, a=0.05, b=1.0):
+    """How much each note's level differs between the takes (median standard deviation, dB) - stored so every
+    rendered hit gets its own balance of notes (a China's tones trade places from hit to hit)."""
+    takes = []
+    for f in files:
+        x = sf.read(f)[0]; m = x[:, channel] if x.ndim > 1 else x; takes.append(m[onset(m):][:int(max(b, 1.0) * SR) + SR])
+    p = load(name); sd = []
+    for n in p['notes']:
+        e = [10 * np.log10(np.mean(np.abs(demod(y, n['f'], 10.0)[int(a * SR):int(b * SR)]) ** 2) + 1e-30) for y in takes]
+        sd.append(np.std(e))
+    p['noteJitterDb'] = float(np.median(sd)); json.dump(p, open(FIT % name, 'w')); _cache.pop(name, None)
+    return p['noteJitterDb']

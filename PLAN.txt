@@ -1237,3 +1237,10 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   (softer = quieter throughout) - brush takes (Sweet K) could measure it later. Sent Crashes_Real_vs_Model.wav
   (each crash: real, model x2) and Crashes_Model_Loud_then_Light.wav.
 - USER APPROVED the four crashes ("these are good"). Copied to fit/approved/. NEXT: the Wuhan 20" China.
+- CHINA (Wuhan 20", upside down; 3 hard hits) fitted with cymbal.py, 4 s: 24 notes (208 Hz - ...), none
+  swelling late; first pass typically 0.4-0.5 dB (takes' own spread 1.3), cymcheck clean (grain, purity close).
+  Its notes are steady across takes (no note missing; ~2-3 dB differences) - the "moving" strongest tones are
+  near-equal peaks trading places. New per-fit noteJitterDb (set_note_jitter: median per-note std across takes,
+  China 1.1 dB): each rendered hit gets its own balance of notes. Ride / crashes unchanged (no jitter field).
+  Strength response: the rule (all hits were hard; soft takes still wanted). Swells not modelled (MIDI rolls).
+  Sent China_Real_vs_Model.wav (real, model x3) and China_Model_Pattern.wav (accents, light hits in between).
