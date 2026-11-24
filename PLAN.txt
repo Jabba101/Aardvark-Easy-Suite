@@ -1295,3 +1295,4 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   (tickScale) - the stick across the rim is the side stick's peak. Scores (typical / takes' own spread):
   Soft 2.7 / 1.9, Med 1.9 / 2.3, Med-Hard 2.5 / 1.4, Hard 1.8 / 1.1. Sent SideStick_Real_vs_Model.wav (unseen take
   3, then model, soft -> hard) and SideStick_Model_Playing.wav (bossa-style pattern).
+- USER APPROVED the side stick (fit24/approved/SS296.json). NEXT: kick.
