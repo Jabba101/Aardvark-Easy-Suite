@@ -23,5 +23,17 @@ MEASURED (left channel)
   Peak about 9 ms after the file starts on both (the files start just
     before the hit).
 
-Still wanted, if time allows: some softer hits (double-pedal runs vary in
-strength).
+SOFT BEATER SET (second batch, same session)
+SoftBeater_In_* and SoftBeater_Overheads_*: Soft, Med, Hard - 6 takes
+each, per mic. 36 files, FLAC, verified bit-identical. (Beater type to
+confirm with the user.)
+  - Inside Hard: all six pinned at -0.6 dB with the waveform flat-topped
+    for up to 60 samples (1.25 ms) - the limiter squashing the first
+    cycle. Use the overheads (not limited) for the hard hits' shape.
+  - Far less click than the standard beater: 2-8 kHz around the strike
+    about -37 to -42 dB of the total inside (standard: about -19 dB).
+    On the overheads the click grows with strength (-27 -> -17.5 dB).
+  - Inside: slightly more sub (below 60 Hz about -1.4 dB of the total,
+    standard -2.6 dB). Down 40 dB in about 90-170 ms.
+  - Overheads pitch: about 51.5 Hz soft, 52.6 med, 53.7 hard - a slight
+    rise with strength (close to what the measurement can resolve).
