@@ -1,0 +1,22 @@
+Yamaha SD296 steel snare - centre hits, recorded 24 November 2026 in the
+better (deader) room. The user's own recordings: keep the repo private.
+
+Hits_Close/      close mic on the batter head
+Hits_Overheads/  the cymbal overheads (spaced pair)
+7 strengths: Softest, Softer, Soft, Med_Soft, Med, Med_Hard, Hard -
+6 takes each, per mic. 84 files, WAV -> FLAC 24-bit, verified bit-identical.
+48 kHz stereo. (These replace the earlier recordings from the untreated
+room, which were never in the repo.)
+
+MEASURED (medians, left channel)
+  Close peaks: Softest -25 .. Hard -0.5 dB, evenly stepped (about 3-5 dB).
+  Head pitch: about 228-235 Hz (the overheads give the steadiest reading,
+    228-231 Hz at every strength). No pitch lift on hard hits big enough
+    to measure clearly at this tuning - check snare.py's lift against this.
+  Longer with strength: close -40 dB at 126 ms (softest) -> 199 ms (hard);
+    overheads 174 -> 253 ms.
+  Balance: soft hits are relatively the brightest. Above 5 kHz falls from
+    -3 dB of the total (softest, close) to about -11 dB (hard), and below
+    500 Hz rises - the top end still gets louder with strength, but the
+    drum's body grows much faster. (Earlier model: "softer = darker" -
+    recheck against these.)

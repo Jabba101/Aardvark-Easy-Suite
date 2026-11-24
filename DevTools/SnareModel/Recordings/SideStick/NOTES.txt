@@ -4,7 +4,7 @@ The user's own recordings: keep the repo private while they are here.
 48 files, WAV -> FLAC 24-bit, verified bit-identical. 48 kHz stereo.
 Two mics: Top (close on the batter head) and OH (the overheads).
 Four strengths - Soft, Med, Med-Hard, Hard - 6 takes each, per mic.
-Snare: not yet confirmed (ask - SD296 steel or the Sonor maple).
+Snare: the Yamaha SD296 steel.
 
 MEASURED (medians, left channel)
   Strength steps are clean and in order, about 3-5 dB apart.
