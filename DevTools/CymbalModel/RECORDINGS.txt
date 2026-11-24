@@ -1,0 +1,68 @@
+The user's own cymbal recordings for a future modelled cymbal set
+(experiment, not shipped). Recorded 24 November 2026. The audio is NOT in
+the repo (public) - the user keeps the original WAVs, as with the snare.
+
+SETUP
+  - Recorded in a dead room (the usual drum room has untreated walls and
+    too much early reflection for cymbals).
+  - Two condenser overheads, spaced. L and R are almost uncorrelated
+    (about 0.1), L about 3.7 dB louder (probably closer).
+  - Do NOT sum L+R to mono: the spacing gives comb-filter notches of up to
+    about 20 dB. Measure each channel on its own, with L as the main
+    reference. The model is mono; the user pans it himself.
+  - A limiter on the recording chain, kept on deliberately for every
+    session: the loudest takes stop at a fixed ceiling (-2.0 dB A Custom,
+    -1.6 dB Sweet K). It only trims the first instant of a strike.
+  - 48 kHz / 24-bit stereo, except Brush_Sweet_K_19.wav (44.1 kHz).
+  - Takes are trimmed to the strike and fade to silence (the brush files
+    stop early, at about -66 to -73 dB).
+
+THE CYMBALS (decay times = from the peak, left channel)
+  Zildjian 14" New Beat hi-hats - Tip, Edge, Foot, Wash (open), 4 takes each
+    Closed (tip/edge/foot): down 40 dB in about 0.12-0.13 s.
+      Tip brightest (most energy above 6 kHz); Edge more low-mid body;
+      Foot quietest, most low end, 5 ms of pedal noise before the clap.
+    Open (wash): -20 dB at about 0.7 s, -40 dB at about 2 s; darker
+      (weight in 2-6 kHz); the level wobbles as the two cymbals clash.
+
+  Meinl Pure Alloy 22" Medium Ride - Tip, Bell, Crash (4/4/2 takes),
+  Long Swell (3), Short Swell (2)
+    Its own pitch at about 3.29 kHz, a second tone near 3.03 kHz, in every
+      kind of hit - the cymbal's fingerprint.
+    Tip: -20 dB at about 1 s, -40 dB at about 4.7 s; strong energy around
+      300-320 Hz (the wash under the stick).
+    Bell: fast early drop (-20 dB by 0.35 s), clean tail (-40 dB at 2.8 s),
+      almost all in 2-6 kHz.
+    Crash: -20 dB at about 2.1 s, -40 dB at about 5 s.
+    Swells (mallet rolls): peak at about 5.8 s (long) / 3.2 s (short).
+      Not a separate voice - a check for a MIDI roll on the model.
+
+  Wuhan 20" China, mounted upside down - 3 hits, 3 swells
+    Almost nothing below 500 Hz (20+ dB down); energy 500 Hz-12 kHz.
+    No fixed pitch: the strongest tones move between takes (about 1.1,
+      1.5, 1.7, 2 kHz); 2 kHz the most common.
+    -20 dB at about 0.8 s, -40 dB at about 2.7 s. Swells peak at ~2.9 s.
+    All hits about the same (hard) strength - softer ones still wanted.
+
+  Zildjian A Custom 17" and 18", Sweet K 19" and 20" crashes
+  (stick, 17/18 and 19/20 doubles, swells; brush on the Sweet Ks;
+  a second session of 19, 20 and the 19/20 double)
+    Main pitches: 17" ~3.95 kHz, 18" ~2.9-3.0 kHz, 19" ~3.89 kHz,
+      20" ~3.67 kHz. Bigger = lower in both pairs; the A Customs drop
+      much further between sizes. The second session matched the first.
+    Stick: -40 dB at about 2.7-3.1 s. On these recordings the Sweet Ks
+      are brighter than the A Customs (more above 12 kHz, less below
+      500 Hz) - possibly the strike or mic position.
+    STICK vs BRUSH (the key finding): a stick crash keeps getting louder
+      for 0.13-0.17 s after the strike as energy spreads upward (the
+      non-linear bloom); the brush peaks at once, brings out lower tones
+      (20": new ones around 1.0-1.4 kHz, far more 500 Hz-2 kHz) and rings
+      longer (20": -40 dB at 4.6 s vs 2.9 s). So strike strength must
+      change the timbre and the bloom, not just the level.
+    Doubles: not a separate voice - a check that two voices sum right.
+
+NOT RECORDED (yet)
+  No splash or stack in the current setup. He has used a stack of two
+  large Chinas instead of splashes, but not for years - a possible voice
+  later. He owns more cymbals and drums than the current kit.
+  Next: the drums again, re-recorded in the better room.
