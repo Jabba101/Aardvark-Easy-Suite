@@ -1244,3 +1244,9 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   China 1.1 dB): each rendered hit gets its own balance of notes. Ride / crashes unchanged (no jitter field).
   Strength response: the rule (all hits were hard; soft takes still wanted). Swells not modelled (MIDI rolls).
   Sent China_Real_vs_Model.wav (real, model x3) and China_Model_Pattern.wav (accents, light hits in between).
+- USER APPROVED the China ("good"). ALL CYMBALS DONE (approved fits in DevTools/CymbalModel/fit/approved/:
+  hats via hat.py - HatTip/Edge/Foot/Open in fit/; ride, 4 crashes, China via cymbal.py). Open: strength
+  response measured for none (soft takes wanted: hats, China especially); swells / doubles = playing checks.
+  NEXT: the drums from the 24 Nov recordings, SD296 first - test the existing snare.py model against the new
+  hits (Recordings/Hits_Close + Hits_Overheads, 7 strengths) before changing it: its pitch lift on hard hits and
+  "softer = darker" disagree with the new measurements (Hits_NOTES.txt).
