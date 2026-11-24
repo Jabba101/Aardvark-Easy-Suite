@@ -41,7 +41,7 @@ def find_notes(takes, n_max=24, lo=150, hi=12000, prominence=12.0, window=(0.2, 
         if len(notes) >= n_max: break
     return sorted(notes)
 
-def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.05):
+def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.0, settle=0.01, swell_max=0.3, bw=10.0):
     takes = []
     for fpath in files:
         x, sr = sf.read(fpath); assert sr == SR
@@ -58,9 +58,9 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
     env = np.array(wash['env']); colour = np.array(wash['colour'])
     fq = np.fft.rfftfreq(hat.NFFT, 1 / SR)
     k0 = int(settle * SR / STEP)
-    out_notes = []
+    out_notes, skipped = [], []
     for f0 in notes:
-        # each take: refine the pitch (+-3 Hz); the note's envelope (trusted from `settle` on - before that the
+        # each take: refine the pitch (+-3 Hz); the note's envelope (trusted from `settle` (10 ms) on - before that the
         # strike's broadband burst rings through the narrow filter; there it rises in from nothing)
         fs_, envs = [], []
         for y in takes:
@@ -68,9 +68,16 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
             cand = np.arange(f0 - 3, f0 + 3.01, 0.25)
             pw = [np.abs(np.sum(seg * np.exp(-2j * np.pi * c * np.arange(len(seg)) / SR))) for c in cand]
             fi = float(cand[int(np.argmax(pw))]); fs_.append(fi)
-            envs.append(np.abs(demod(y, fi))[::STEP] ** 2)
+            envs.append(np.abs(demod(y, fi, bw))[::STEP] ** 2)
         e = np.sqrt(np.mean(envs, 0)); e[:k0] = e[k0] * np.arange(k0) / k0
-        fm = float(np.mean(fs_)); out_notes.append({'f': fm, 'env': e.tolist()})
+        fm = float(np.mean(fs_))
+        # a note that swells up well after the strike is energy moving around the cymbal, at a different moment on
+        # every hit: as a fixed tone it would surface at the same point every time (like the cymbal touching its
+        # neighbour). Those stay in the wash.
+        a_, b_ = int(0.05 * SR / STEP), int(swell_max * SR / STEP)
+        if e[b_:].max() > e[a_:b_].max() * 10 ** (1 / 20):   # (louder later than anywhere 50 ms - swell_max: it swells)
+            skipped.append(fm); continue
+        out_notes.append({'f': fm, 'env': e.tolist()})
         # take the note out of the wash: its power out of its band's envelope, its peak out of the fine colour
         bi = int(np.clip(np.searchsorted(edges, fm) - 1, 0, len(edges) - 2))
         te = np.arange(env.shape[1]) / 1000.0
@@ -87,7 +94,7 @@ def fit(files, name, seconds, like='HatTip', channel=0, n_max=24, prominence=12.
     # how much of the ring (after the attack) the notes carry
     tot = np.mean([np.sum(t[int(0.2 * SR):] ** 2) for t in takes]) / SR
     nt = sum(np.sum(np.array(n['env'])[int(0.2 * SR / STEP):] ** 2 / 2) * STEP / SR for n in out_notes)
-    print('%s: %d notes (%s Hz); after the attack they carry %.0f%% of the sound' % (name, len(notes), ', '.join('%.0f' % n['f'] for n in out_notes[:10]) + (' ...' if len(out_notes) > 10 else ''), 100 * nt / tot))
+    print('%s: %d notes kept (%d swelling late left in the wash) (%s Hz); after the attack they carry %.0f%% of the sound' % (name, len(out_notes), len(skipped), ', '.join('%.0f' % n['f'] for n in out_notes[:10]) + (' ...' if len(out_notes) > 10 else ''), 100 * nt / tot))
     return out_notes
 
 _cache = {}

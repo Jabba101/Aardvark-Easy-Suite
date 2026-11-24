@@ -1157,3 +1157,11 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   (tip -0.4 dB vs real -2.4: a little purer than the real one). Fits RideMTip/Bell/Crash (+ _wash) in
   DevTools/CymbalModel/fit. Sent Ride_Real_vs_Model.wav (real then model: tip x3, bell x3, crash x2) and
   Ride_Model_Groove.wav (swung quarters, bell accents, crash-ride at the end).
+- USER on the ride: model bell "very slightly choked"; model crash-ride has "an unexpected tone about half-way"
+  (like a crashed cymbal touching its neighbour). Measured: (1) the bell's 3.29 kHz ping came in 8 dB weak for
+  50 ms (the notes faded in over 50 ms to dodge the strike's burst) then lingered - it bloomed late. Now notes are
+  trusted from 10 ms, tracked with a 10 Hz demodulator (was 4 Hz: too slow for the ping's 13 dB drop in 0.1 s):
+  ping within ~0-3 dB at every moment. (2) Crash: a dozen notes swell 0.5-1 s after the hit - at a different
+  moment in every take (0.2 s in one, 1.4 s in the next); averaged into fixed tones they always surfaced at the
+  same point. Rule: a note louder after swell_max (0.3 s) than anywhere in 50-300 ms stays in the WASH (13 of 24
+  on the crash, none on tip / bell). Scores: tip 1.0, bell 1.1, crash 1.6 dB typical. Sent v2 files.
