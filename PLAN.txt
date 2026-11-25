@@ -1395,3 +1395,12 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   "model this sample": run the fitting pipeline (rings + wires/wash + tick, strength layers) on imported samples to
   make a NEW modelled drum or cymbal - the tools built 24-25 Nov, ported from Python. Plus tuning / pitch for
   imported samples, and saving kits as presets.
+- SPEED TEST (25 Nov), step 1 of the instrument: DevTools/SpeedTest/kitbench.cpp = the live engine's core written the
+  way the plugin would run it (rings as complex rotations, coefficients refreshed every 32 samples for glide / wander;
+  noise colours PREPARED AT LOAD as tables, played back with envelopes - no live filtering; overheads as uniform
+  partitioned FFT convolution, 0.6 s stereo per drum). Brutal passage: double pedal 16ths at 200 bpm, snare roll, tom
+  fills with glide, hats, all 6 big cymbals ringing, 12 overhead convolutions; up to 40 drum strokes at once.
+  On the cloud Xeon 2.1 GHz with Sandy Bridge instructions: 53% of one core -> 17% with fast-math (rings summed 8 at a
+  time); drums 5%, overheads 11% (naive complex FFT - a real FFT library would cut it ~3x), cymbals 2%; no block over
+  budget, 99.9% within 40-63%. Windows build: .github/workflows/speedtest.yml (MSVC /O2 /fp:fast /arch:AVX) -> artifact
+  Kit-Speed-Test-Windows-<date>; the user double-clicks kitbench.exe on the i7-2600K for the real answer.

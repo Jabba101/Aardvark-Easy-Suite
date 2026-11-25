@@ -1,0 +1,57 @@
+# Builds the modelled-kit SPEED TEST as a small Windows program, on GitHub's own Windows computers.
+#
+# It runs by itself whenever the speed test's files change (DevTools/SpeedTest), and can be started by hand:
+# Actions tab > "Build kit speed test" > "Run workflow". When it finishes (green tick), the program is under
+# "Artifacts" at the bottom of that run's page, named with the date and time it was built (UK time).
+# Download it, unzip, and double-click kitbench.exe: a window shows how much of one CPU core the modelled kit
+# needs on a deliberately brutal passage, and a verdict. Press Enter to close it.
+
+name: Build kit speed test
+
+on:
+  push:
+    paths:
+      - 'DevTools/SpeedTest/**'
+      - '.github/workflows/speedtest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows speed test
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Use UK time
+        shell: pwsh
+        run: tzutil /s "GMT Standard Time"
+
+      - name: Get the project files
+        uses: actions/checkout@v7
+
+      - name: Set up the Microsoft C++ compiler
+        uses: ilammy/msvc-dev-cmd@v1
+
+      # /arch:AVX = the newest instructions an i7-2600K has; /fp:fast lets the rings be added up 8 at a time
+      - name: Build kitbench.exe
+        shell: cmd
+        run: |
+          cd DevTools\SpeedTest
+          cl /nologo /O2 /fp:fast /arch:AVX /EHsc kitbench.cpp /Fe:kitbench.exe
+
+      - name: Quick check on GitHub's computer
+        shell: cmd
+        run: DevTools\SpeedTest\kitbench.exe 5
+
+      - name: Note the build time
+        shell: pwsh
+        run: '"BUILT=" + (Get-Date -Format "yyyy-MM-dd-HHmm") | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8'
+
+      - name: Keep the program
+        uses: actions/upload-artifact@v7
+        with:
+          name: Kit-Speed-Test-Windows-${{ env.BUILT }}
+          path: DevTools/SpeedTest/kitbench.exe
