@@ -3,7 +3,8 @@
 // double-pedal 16ths at 200 bpm, a snare roll, tom fills (with pitch glide), hats, ALL six big cymbals ringing, and
 // overheads on every drum. Not the real sound - the real WORK: the same number of rings, notes, noise bands,
 // envelope reads and convolutions per second as the models need.
-//   Build: g++ -O3 -ffast-math -march=sandybridge -o kitbench kitbench.cpp   (Windows: cl /O2 /fp:fast /arch:AVX /EHsc kitbench.cpp)
+//   Build: gcc -O3 -march=sandybridge -c ../../ThirdParty/pffft/pffft.c && g++ -O3 -march=sandybridge kitbench.cpp pffft.o -o kitbench
+//   (Windows: cl /O2 /arch:AVX /EHsc kitbench.cpp ..\\..\\ThirdParty\\pffft\\pffft.c)
 //   (fast-math lets the compiler add the rings up 8 at a time - no audible difference)
 #include <cmath>
 #include <cstdio>
@@ -13,6 +14,10 @@
 #include <complex>
 #include <random>
 #include <algorithm>
+#include <immintrin.h>
+extern "C" {
+#include "../../ThirdParty/pffft/pffft.h"
+}
 
 static const int SR = 48000, BLOCK = 256;
 static std::mt19937 rng(12345);
@@ -23,7 +28,8 @@ struct Rings {
     std::vector<float> re, im, cr, ci, f0, dec;
     int n = 0;
     void init(int count, float fmin, float fmax, float t60min, float t60max) {
-        n = count; re.resize(n); im.resize(n); cr.resize(n); ci.resize(n); f0.resize(n); dec.resize(n);
+        n = count; int np = (n + 7) / 8 * 8;        // (padded to whole groups of 8: the AVX path below)
+        re.assign(np, 0.f); im.assign(np, 0.f); cr.assign(np, 0.f); ci.assign(np, 0.f); f0.assign(np, 0.f); dec.assign(np, 0.f);
         for (int k = 0; k < n; ++k) {
             f0[k] = fmin * std::pow(fmax / fmin, (k + 0.5f) / n);
             float t60 = t60min + (t60max - t60min) * (0.5f + 0.5f * frand());
@@ -33,13 +39,31 @@ struct Rings {
         set_pitch(1.f);
     }
     void set_pitch(float ratio) {
-        for (int k = 0; k < n; ++k) {
+        for (int k = 0; k < n; ++k) {   // (padding rings stay silent: zero state, zero coefficients)
             float w = 2.f * 3.14159265f * f0[k] * ratio / SR;
             cr[k] = dec[k] * std::cos(w); ci[k] = dec[k] * std::sin(w);
         }
     }
     // adds the rings' output into out[0..len)
     void run(float* out, int len) {
+#if defined(__AVX__)
+        // 8 rings at a time, written out explicitly - Microsoft's compiler won't do it by itself (the sum is a reduction)
+        int np = int(re.size());
+        for (int i = 0; i < len; ++i) {
+            __m256 acc = _mm256_setzero_ps();
+            for (int k = 0; k < np; k += 8) {
+                __m256 r0 = _mm256_loadu_ps(&re[k]), i0 = _mm256_loadu_ps(&im[k]);
+                __m256 c = _mm256_loadu_ps(&cr[k]), d = _mm256_loadu_ps(&ci[k]);
+                __m256 r = _mm256_sub_ps(_mm256_mul_ps(r0, c), _mm256_mul_ps(i0, d));
+                __m256 m = _mm256_add_ps(_mm256_mul_ps(r0, d), _mm256_mul_ps(i0, c));
+                _mm256_storeu_ps(&re[k], r); _mm256_storeu_ps(&im[k], m); acc = _mm256_add_ps(acc, r);
+            }
+            __m128 h = _mm_add_ps(_mm256_castps256_ps128(acc), _mm256_extractf128_ps(acc, 1));
+            h = _mm_add_ps(h, _mm_movehl_ps(h, h)); h = _mm_add_ss(h, _mm_shuffle_ps(h, h, 1));
+            out[i] += _mm_cvtss_f32(h);
+        }
+        return;
+#endif
         for (int i = 0; i < len; ++i) {
             float s = 0.f;
             for (int k = 0; k < n; ++k) {               // (vectorises: independent rings)
@@ -67,9 +91,10 @@ struct Env {          // an envelope at 1 ms steps, read with linear interpolati
 
 struct DrumVoice {      // one stroke: ~75 rings + wire / buzz noise with its envelope and pulse
     Rings rings; Env wireEnv; double t = 0; size_t noisePos = 0; bool glide = false; bool active = false;
+    float pr = 1.f, pi = 0.f, pc = std::cos(900.f / SR), ps = std::sin(900.f / SR);   // (the pulse oscillator)
     void start(bool g) {
         rings.init(75, 60.f, 9000.f, 0.05f, 1.2f); wireEnv.init(1.0f, 0.15f); t = 0; glide = g; active = true;
-        noisePos = rng() % (g_noise.d.size() - SR);
+        noisePos = rng() % (g_noise.d.size() - SR); pr = 1.f; pi = 0.f;
     }
     void run(float* out, int len) {
         if (!active) return;
@@ -77,10 +102,13 @@ struct DrumVoice {      // one stroke: ~75 rings + wire / buzz noise with its en
             int L = std::min(32, len - s);
             if (glide) rings.set_pitch(1.f + 0.3f * std::exp(-float(t) / 0.08f));
             rings.run(out + s, L);
-            for (int i = 0; i < L; ++i) {        // wires: table noise x envelope x a small pulse
-                float e = wireEnv.at(t + double(i) / SR);
-                out[s + i] += 0.1f * e * g_noise.d[noisePos++] * (1.f + 0.3f * std::sin(float(t) * 900.f));
-                if (noisePos >= g_noise.d.size()) noisePos = 0;
+            // wires: table noise x envelope x a small pulse. The envelope is read once per 32 samples and ramped;
+            // the pulse is a running oscillator (no per-sample sin / time conversions - as the plugin will do it)
+            float e0 = wireEnv.at(t), e1 = wireEnv.at(t + double(L) / SR), de = (e1 - e0) / L, e = e0;
+            for (int i = 0; i < L; ++i) {
+                out[s + i] += 0.1f * e * g_noise.d[noisePos] * (1.f + 0.3f * pr);
+                e += de; float r2 = pr * pc - pi * ps, i2 = pr * ps + pi * pc; pr = r2; pi = i2;
+                if (++noisePos >= g_noise.d.size()) noisePos = 0;
             }
             t += double(L) / SR;
         }
@@ -100,10 +128,14 @@ struct Cymbal {         // one cymbal: ~37 notes (envelopes at 10 ms, pitch wand
             int L = std::min(32, len - s);
             wander = 0.999f * wander + 0.001f * frand(); notes.set_pitch(1.f + 2e-4f * wander);
             notes.run(out + s, L);
+            // wash: 16 bands, each its prepared noise x its envelope (read once per 32 samples, ramped)
+            float e[16], de[16];
+            for (int b = 0; b < 16; ++b) { e[b] = bandEnv[b].at(t); de[b] = (bandEnv[b].at(t + double(L) / SR) - e[b]) / L; }
+            float ne = noteEnv.at(t), dne = (noteEnv.at(t + double(L) / SR) - ne) / L;
             for (int i = 0; i < L; ++i) {
-                double tt = t + double(i) / SR; float w = 0.f;
-                for (int b = 0; b < 16; ++b) { w += bandEnv[b].at(tt) * g_noise.d[pos[b]]; if (++pos[b] >= g_noise.d.size()) pos[b] = 0; }
-                out[s + i] += 0.05f * w * noteEnv.at(tt);
+                float w = 0.f;
+                for (int b = 0; b < 16; ++b) { w += e[b] * g_noise.d[pos[b]]; e[b] += de[b]; if (++pos[b] >= g_noise.d.size()) pos[b] = 0; }
+                out[s + i] += 0.05f * w * ne; ne += dne;
             }
             t += double(L) / SR; if (t > 6.5) t = 0.0;    // (kept ringing for the whole test)
         }
@@ -111,42 +143,33 @@ struct Cymbal {         // one cymbal: ~37 notes (envelopes at 10 ms, pitch wand
 };
 
 // ---- overheads: each drum's close sound convolved with its measured 0.6 s stereo response (uniform partitioned FFT)
-struct FFT {      // plain radix-2 complex FFT (the plugin would use JUCE's / PFFFT - this is slower, so the test is safe)
-    int n; std::vector<std::complex<float>> tw;
-    explicit FFT(int N) : n(N), tw(N / 2) { for (int k = 0; k < N / 2; ++k) tw[k] = std::polar(1.f, -2.f * 3.14159265f * k / N); }
-    void run(std::vector<std::complex<float>>& a, bool inv) const {
-        for (int i = 1, j = 0; i < n; ++i) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap(a[i], a[j]); }
-        for (int len = 2; len <= n; len <<= 1) {
-            int step = n / len;
-            for (int i = 0; i < n; i += len)
-                for (int k = 0; k < len / 2; ++k) {
-                    auto w = inv ? std::conj(tw[k * step]) : tw[k * step];
-                    auto u = a[i + k], v = a[i + k + len / 2] * w;
-                    a[i + k] = u + v; a[i + k + len / 2] = u - v;
-                }
+struct Convolver {   // uniform partitioned FFT convolution with PFFFT (real transforms, SIMD complex multiply-add - as Bitch-Slap)
+    int P, N = 2 * BLOCK, head = 0; PFFFT_Setup* setup; float *work, *xin, *acc, *tmp;
+    std::vector<float*> H, X; std::vector<float> overlap;
+    explicit Convolver(float irSeconds) {
+        P = int(irSeconds * SR / BLOCK) + 1; setup = pffft_new_setup(N, PFFFT_REAL);
+        auto A = [&]() { float* p = (float*)pffft_aligned_malloc(N * sizeof(float)); std::fill(p, p + N, 0.f); return p; };
+        work = A(); xin = A(); acc = A(); tmp = A(); overlap.assign(BLOCK, 0.f);
+        for (int p = 0; p < P; ++p) {
+            float* h = A(); for (int i = 0; i < BLOCK; ++i) tmp[i] = 0.01f * frand(); std::fill(tmp + BLOCK, tmp + N, 0.f);
+            pffft_transform(setup, tmp, h, work, PFFFT_FORWARD); H.push_back(h); X.push_back(A());
         }
     }
-};
-struct Convolver {
-    int P; FFT fft{2 * BLOCK}; std::vector<std::vector<std::complex<float>>> H, X; int head = 0;
-    std::vector<float> overlap;
-    explicit Convolver(float irSeconds) {
-        P = int(irSeconds * SR / BLOCK) + 1; H.assign(P, std::vector<std::complex<float>>(2 * BLOCK));
-        X.assign(P, std::vector<std::complex<float>>(2 * BLOCK)); overlap.assign(BLOCK, 0.f);
-        for (int p = 0; p < P; ++p) { std::vector<std::complex<float>> h(2 * BLOCK); for (int i = 0; i < BLOCK; ++i) h[i] = 0.01f * frand(); fft.run(h, false); H[p] = h; }
-    }
     void process(const float* in, float* out) {
-        std::vector<std::complex<float>> x(2 * BLOCK); for (int i = 0; i < BLOCK; ++i) x[i] = in[i];
-        fft.run(x, false); X[head] = x;
-        std::vector<std::complex<float>> acc(2 * BLOCK);
-        for (int p = 0; p < P; ++p) { auto& Xp = X[(head - p + P) % P]; auto& Hp = H[p]; for (int k = 0; k < 2 * BLOCK; ++k) acc[k] += Xp[k] * Hp[k]; }
-        fft.run(acc, true);
-        for (int i = 0; i < BLOCK; ++i) { out[i] += acc[i].real() / (2 * BLOCK) + overlap[i]; overlap[i] = acc[i + BLOCK].real() / (2 * BLOCK); }
+        std::copy(in, in + BLOCK, xin); std::fill(xin + BLOCK, xin + N, 0.f);
+        pffft_transform(setup, xin, X[head], work, PFFFT_FORWARD);
+        std::fill(acc, acc + N, 0.f);
+        for (int p = 0; p < P; ++p) pffft_zconvolve_accumulate(setup, X[(head - p + P) % P], H[p], acc, 1.f / N);
+        pffft_transform(setup, acc, tmp, work, PFFFT_BACKWARD);
+        for (int i = 0; i < BLOCK; ++i) { out[i] += tmp[i] + overlap[i]; overlap[i] = tmp[i + BLOCK]; }
         head = (head + 1) % P;
     }
 };
 
 int main(int argc, char** argv) {
+    // DENORMALS OFF (flush-to-zero + denormals-are-zero), as every audio plugin does (JUCE: ScopedNoDenormals): as a
+    // ring fades towards silence its numbers get so tiny the processor drops into a ~100x slower mode for them
+    _mm_setcsr(_mm_getcsr() | 0x8040);
     double seconds = argc > 1 ? std::atof(argv[1]) : 10.0;
     g_noise.init(4);
     // the passage's voices: kick double-pedal 16ths at 200 bpm (13 strokes/s, ~1 s each -> up to 14 at once);

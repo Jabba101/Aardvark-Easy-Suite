@@ -12,6 +12,7 @@ on:
   push:
     paths:
       - 'DevTools/SpeedTest/**'
+      - 'ThirdParty/pffft/**'
       - '.github/workflows/speedtest.yml'
   workflow_dispatch:
 
@@ -35,12 +36,13 @@ jobs:
       - name: Set up the Microsoft C++ compiler
         uses: ilammy/msvc-dev-cmd@v1
 
-      # /arch:AVX = the newest instructions an i7-2600K has; /fp:fast lets the rings be added up 8 at a time
+      # /arch:AVX = the newest instructions an i7-2600K has. PFFFT (as Bitch-Slap) for the overheads' convolution;
+      # /FImalloc.h because pffft.c uses _alloca without that header on Windows (as in the main build)
       - name: Build kitbench.exe
         shell: cmd
         run: |
           cd DevTools\SpeedTest
-          cl /nologo /O2 /fp:fast /arch:AVX /EHsc kitbench.cpp /Fe:kitbench.exe
+          cl /nologo /O2 /arch:AVX /EHsc /DPFFFT_STATIC_DEFINE /FImalloc.h kitbench.cpp ..\..\ThirdParty\pffft\pffft.c ..\..\ThirdParty\pffft\pffft_common.c /Fe:kitbench.exe
 
       - name: Quick check on GitHub's computer
         shell: cmd

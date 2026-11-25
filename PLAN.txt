@@ -1404,3 +1404,10 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   time); drums 5%, overheads 11% (naive complex FFT - a real FFT library would cut it ~3x), cymbals 2%; no block over
   budget, 99.9% within 40-63%. Windows build: .github/workflows/speedtest.yml (MSVC /O2 /fp:fast /arch:AVX) -> artifact
   Kit-Speed-Test-Windows-<date>; the user double-clicks kitbench.exe on the i7-2600K for the real answer.
+- SPEED TEST round 2: Microsoft's compiler (GitHub Windows run) did NOT get GCC's fast-math speed-up: 51%, "too heavy".
+  The real culprit was DENORMALS - fading rings' tiny numbers drop the CPU into a ~100x slower mode (fast-math was
+  hiding it by setting flush-to-zero). Fixed as every plugin does (FTZ/DAZ; JUCE ScopedNoDenormals): drums 30% -> 5%.
+  Also: explicit AVX for the rings (8 at a time), envelopes stepped per 32 samples, the wire pulse as a running
+  oscillator, and the overheads' convolution on PFFFT (as Bitch-Slap): 18% -> 5%. Now 11% of one core on the cloud
+  Xeon, no fast-math needed (drums 5, overheads 5, cymbals 1). LESSONS FOR THE PLUGIN: ScopedNoDenormals in every
+  process block; no per-sample sin / exp / time conversions; PFFFT for convolution.
