@@ -1346,3 +1346,10 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - USER APPROVED the per-stroke variation for now ("a great start... use this for the time being and keep moving on
   - if we need to tweak it later then we will, only using over a period of time will tell us").
 - NEXT: the whole kit playing together (kit.py) - drums with variation, hats, ride (cymbal.play), crashes, China.
+- KIT (kit.py, 25 Nov): the whole modelled kit together. events (time, instrument, velocity) ->
+  stereo (drummer's view). Drums via drumplay with measured layers + per-stroke variation (one snare module,
+  FITS swapped per stroke); hats via hat.py, an open hat choked (25 ms) by the next closed / pedal hat; ride, crashes,
+  China via cymbal.play (one set of resonators per cymbal; ride bow / bell / crash all feed the ride's).
+  Balance (LEVEL, dB at a full stroke) and PAN are rough listening defaults only - the user mixes. kitdemo.py:
+  8 bars at 100 bpm (rock on hats with ghosts, open hat choked by the pedal, tom fill; crash into a ride section with
+  bell accents and hat pedal on 2 and 4, snare/tom fill; crash 20 + China + kick ending). Sent Kit_Demo.wav.
