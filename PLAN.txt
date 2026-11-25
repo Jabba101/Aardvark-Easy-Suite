@@ -1318,3 +1318,8 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   10" 2.0 / 1.7, 2.1 / 1.3, 3.2 / 1.2; 12" 2.1 / 2.1, 1.7 / 1.1, 2.3 / 1.1; 14" 1.9 / 2.0, 1.4 / 1.4, 1.7 / 2.4.
   Resonance (rings outlasting the drum) left OFF for toms - the user's 7 Nov choice. Sent Toms_Real_vs_Model.wav
   (each tom 10 -> 14, soft -> hard: unseen take 3 then model) and Toms_Model_Fills.wav (two fills).
+- USER: toms real vs model "fine"; the model FILLS sounded like two toms, not three. BUG in the render: the three
+  toms were loaded one after another into the same snare module (importlib.reload), so every fill stroke used the
+  14" (soft / hard strokes glide to different pitches - heard as two toms). PITFALL: snare.py holds ONE drum's
+  FITS globally - to play several drums, swap snare.FITS per stroke (tomfills.py) or keep one module per drum.
+  Re-rendered Toms_Model_Fills_v2.wav; settled pitches checked per stroke: 137 / 108 / 92.5 Hz.
