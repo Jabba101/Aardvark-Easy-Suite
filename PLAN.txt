@@ -1537,3 +1537,8 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   a block bigger than announced is played in pieces.
 - Asked the user: what exactly happens (message? which file named?), was Samplitude closed while replacing the
   .vst3 (a half-copied bundle), and to rescan plugins.
+- 25 Nov 23:36 user: 0.5.1 still crashes - "as soon as I double-click to load", Samplitude vanishes (no dialog).
+  User reinstalled 0.4 (1408): works. VST3 parameter IDs checked: 98, no clashes / reserved ranges.
+- 0.5.2 = DIAGNOSTIC build: Documents\Aardvark Kit log.txt, one flushed line per start-up step (controls, each
+  strip made / sidechain off / named, drums / cymbals / overheads loaded, levels, prepare + each strip, first block,
+  get/setState, window pages, first paint), C++ exceptions logged by step. Remove the log once found.

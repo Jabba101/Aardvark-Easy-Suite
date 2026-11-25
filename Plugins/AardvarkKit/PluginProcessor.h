@@ -24,6 +24,8 @@
 #include "../EasyStrip/PluginProcessor.h"
 
 // an Easy Strip inside the kit: it keeps the Easy Strip's own name, so your Easy Strip presets are found
+void kitLog(const juce::String& what);   // (0.5.2 diagnostic log)
+
 struct KitStrip : public EasyStripAudioProcessor {
     juce::String getPresetFolderName() const override { return "Easy Strip"; }
     const juce::String getName() const override { return "Easy Strip"; }
@@ -111,6 +113,7 @@ private:
     void renderSamples(int from, int to);
     int sampleMode(int ch) const;
 
+    bool firstBlockLogged = false;
     int preparedBlock = 0;                                     // (the largest block the host said it would send)
     void processChunk(juce::AudioBuffer<float>&, juce::MidiBuffer&);
 
