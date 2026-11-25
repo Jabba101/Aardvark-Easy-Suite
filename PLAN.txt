@@ -1377,3 +1377,15 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   mic: snare 2.1-2.2, kick 2.3, felt 3.0, 12" tom 1.4 dB. ohmodel.overheads(drum, layer, close, gain); kit.render(oh_db=,
   close=) adds an overheads bus (stereo as recorded; same scaling as the close mic). fit24/oh/ holds the responses
   and noise fits. Sent Kit_Demo_Close+Overheads.wav and Kit_Demo_Overheads_Only.wav (STICK +6).
+
+== THE DRUM INSTRUMENT (VST3) - BRAINSTORM, 25 Nov ==
+- USER: a MIXER with volume and pan for every individual element, and EFFECTS per group (kick, snare, toms,
+  cymbals). DECIDED: the effects live INSIDE the instrument (not multi-out to Samplitude) - the Easy Suite's own
+  processing (Easy Strip per group: Gate, Amp, EQ, DS, Comp, Trans, Bitch-Slap, Clip).
+- Brainstormed (not yet decided): channels - kick (beater switch synthetic / felt), snare, side stick, toms 10/12/14,
+  hi-hat, ride, crashes 17/18/19/20, China, overheads (stereo pair: level + width); each with volume, pan, mute, solo,
+  polarity. Groups kick / snare / toms / cymbals / overheads -> master (Easy Strip or Clip + Output). Optional
+  multi-out later. MIDI: General MIDI note map by default (kick 36, snare 38...), remappable; hi-hat openness from a
+  pedal controller; velocity -> strength layers + measured variation. Controls already found: ride STICK 0..+6 dB,
+  kick beater type, later a nylon-tip stick. Cymbal chokes. CPU on the i7-2600K is the real constraint - measure the
+  modal engine in real time EARLY, before any UI. UI: Easy Strip look, a kit view to audition, the mixer below.
