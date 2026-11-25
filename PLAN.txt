@@ -1418,3 +1418,12 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   0 of 1875 over budget, 99.9% within 53%. Fits. ~4x GitHub's runner. Overheads are the biggest part: plan to make
   them cheaper in the plugin (non-uniform partitioned convolution - long tail in big blocks; and/or a shorter tail),
   and they can be switched off. Real grooves are far lighter than the brutal passage (40 strokes at once).
+- PLAYABLE CORE, part 1 (25 Nov): DevTools/KitEngine. export_kit.py (SnareModel) writes kitdata.txt (0.4 MB): per
+  drum layer the FINAL rings (filters, resonance, ring gain applied), contact / ringRise / ring high-pass / glide,
+  wire settings + the wires' 511-tap colour filter, the stick's click as a waveform (fixed shape), air push, the
+  measured variation spreads and the layer's real peak. kitengine.h (no JUCE): loads it, prepares each layer's wire
+  noise (2 s) at load, picks the layer from velocity like drumplay, and plays a stroke (DrumVoice: rings as complex
+  rotations, coefficients refreshed per 32 samples - glide; held through the contact, rise, HP, wires plateau / fade /
+  pulse, click, push, one stroke's variation). kitrender.cpp = command-line checker. enginecheck.py: C++ vs Python,
+  bands x time, 4 seeds: typical 0.15-0.45 dB on snare (softest / med / hard), kick, felt kick, tom 12 hard, side stick
+  - the same as Python vs itself (0.05-0.39). Load takes ~0.9 s (wire noise FIRs) - do it off the audio thread, or FFT.
