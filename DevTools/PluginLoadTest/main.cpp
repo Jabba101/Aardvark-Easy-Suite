@@ -19,9 +19,10 @@ int main(int argc, char** argv) {
 static int run(int argc, char** argv) {
     juce::VST3PluginFormat fmt; juce::OwnedArray<juce::PluginDescription> found;
     std::unique_ptr<juce::AudioPluginInstance> other;   // argument 5: another plugin, loaded first and kept running alongside
-    if (argc > 5) { juce::OwnedArray<juce::PluginDescription> f2; fmt.findAllTypesForFile(f2, argv[5]); juce::String e2;
+    const char* otherPath = std::getenv("OTHER_PLUGIN");   // (another plugin, by environment: paths with spaces survive)
+    if (otherPath) { juce::OwnedArray<juce::PluginDescription> f2; fmt.findAllTypesForFile(f2, otherPath); juce::String e2;
         if (!f2.isEmpty()) other = fmt.createInstanceFromDescription(*f2[0], 44100, 512, e2);
-        std::printf("other plugin %s: %s\n", argv[5], other ? "loaded" : "FAILED"); std::fflush(stdout);
+        std::printf("other plugin %s: %s\n", otherPath, other ? "loaded" : "FAILED"); std::fflush(stdout);
         if (other) { other->prepareToPlay(44100, 512); juce::AudioBuffer<float> b(std::max(2, other->getTotalNumOutputChannels()), 512); juce::MidiBuffer m; other->processBlock(b, m); } }
     fmt.findAllTypesForFile(found, argv[1]); std::printf("found %d\n", found.size()); std::fflush(stdout);
     if (found.isEmpty()) return 1;
@@ -36,8 +37,22 @@ static int run(int argc, char** argv) {
     for (int i = 0; i < 200; ++i) { juce::MidiBuffer m; if (i % 20 == 0) { m.addEvent(juce::MidiMessage::noteOn(10, 36 + (i / 20) % 8, 0.9f), 10); }
         b.clear(); inst->processBlock(b, m); pk = std::max(pk, b.getMagnitude(0, blk)); }
     std::printf("played, peak %.3f\n", pk); std::fflush(stdout);
+    if (! juce::MessageManager::getInstance()->isThisTheMessageThread()) {   // (a window and the state belong on the message thread)
+        inst->releaseResources(); inst.reset(); std::printf("closed ok (window and state skipped on this thread)\n"); std::fflush(stdout); return 0; }
     juce::MemoryBlock st; inst->getStateInformation(st); inst->setStateInformation(st.getData(), int(st.getSize())); std::printf("state %d bytes ok\n", int(st.getSize()));
-    if (auto* ed = inst->createEditorIfNeeded()) { std::printf("editor %d x %d\n", ed->getWidth(), ed->getHeight()); delete ed; }
+    if (auto* ed = inst->createEditorIfNeeded()) {
+        std::printf("editor %d x %d\n", ed->getWidth(), ed->getHeight()); std::fflush(stdout);
+        // on screen, as a DAW shows it, running for a while (playing all the time)
+        ed->setVisible(true); ed->addToDesktop(juce::ComponentPeer::windowHasTitleBar);
+        auto t0 = juce::Time::getMillisecondCounter(); int blocks = 0;
+        while (juce::Time::getMillisecondCounter() - t0 < 2500) {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+            juce::MidiBuffer m; if (blocks++ % 30 == 0) m.addEvent(juce::MidiMessage::noteOn(10, 38, 0.8f), 0);
+            b.clear(); inst->processBlock(b, m);
+        }
+        ed->setSize(1000, 700); juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+        std::printf("editor on screen ok (%d blocks)\n", blocks); std::fflush(stdout);
+        delete ed; juce::MessageManager::getInstance()->runDispatchLoopUntil(200); std::printf("editor closed ok\n"); std::fflush(stdout); }
     { juce::String e3; auto second = fmt.createInstanceFromDescription(*found[0], sr, blk, e3); std::printf("second kit %s\n", second ? "ok" : "FAILED"); std::fflush(stdout); }
     inst->releaseResources(); inst.reset(); std::printf("closed ok\n"); std::fflush(stdout);
     return 0;
