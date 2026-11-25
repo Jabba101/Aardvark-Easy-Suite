@@ -47,3 +47,19 @@ jobs:
             Write-Host "===== run: $args2"
             & $cdb.FullName -g -G -y $sym -c ".lines -e; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" av; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" eh; g; q" $host_exe.FullName $kit.FullName $args2.Split(" ") 2>&1 | Select-String -NotMatch "^ModLoad|Symbol search path|^\*\*\*|^Executable search|^CommandLine" | Select-Object -Last 120
           }
+      # Instructions the user's i7-2600K (Sandy Bridge: up to AVX) does NOT have - any in the plugin would crash it there
+      - name: Look for instructions newer than Sandy Bridge
+        shell: pwsh
+        run: |
+          foreach ($name in @("Aardvark Kit", "Easy Strip")) {
+            $dll = Get-ChildItem -Recurse build -Filter "$name.vst3" -File | Where-Object { $_.FullName -match "x86_64-win" } | Select-Object -First 1
+            Write-Host "===== $name : $($dll.FullName)"
+            dumpbin /nologo /disasm:nobytes $dll.FullName > dis.txt
+            $pat = '\s(vfmadd|vfmsub|vfnmadd|vfnmsub|vpbroadcast[bwdq]|vperm[dq]|vpermps|vpgather|vgather|vpmaskmov|vpsllv|vpsrlv|vpsrav|vinserti128|vextracti128|shlx|shrx|sarx|rorx|andn|bextr|blsi|blsr|blsmsk|bzhi|pdep|pext|mulx|tzcnt|lzcnt|vcvtph2ps|vcvtps2ph|movbe|adcx|adox)\s'
+            $hits = Select-String -Path dis.txt -Pattern $pat
+            Write-Host "newer instructions: $($hits.Count)"
+            $hits | ForEach-Object { ($_.Line -split '\s+' | Where-Object { $_ -match '^(v?[a-z]+[0-9a-z]*)$' } | Select-Object -First 1) } | Group-Object | Sort-Object Count -Descending | Select-Object -First 15 | ForEach-Object { Write-Host "  $($_.Name): $($_.Count)" }
+            # (with the function each first appears in)
+            $lines = Get-Content dis.txt; $fn = ""; $shown = 0
+            foreach ($l in $lines) { if ($l -match '^\S.*:$') { $fn = $l } elseif ($shown -lt 12 -and $l -match $pat) { Write-Host "  in $fn  ->  $($l.Trim())"; $shown++ } }
+          }
