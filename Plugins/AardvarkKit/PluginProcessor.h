@@ -12,10 +12,22 @@
 // swapped in under a lock the audio thread only ever TRIES (if it's busy, that one block plays without samples); the
 // file paths are saved with the project. A small window with
 // two tabs: Mixer (all the controls) and Samples.
+// 0.5 GROUP STRIPS: an Easy Strip on each group (kick, snare, toms, cymbals, overheads) - the real Easy Strip, every
+// module, its own window - running on the group bus at the engine's 48 kHz. Their delays differ (the EQ's MASTER
+// mode), so each group waits for the slowest and the host is told the total. Each strip's settings are saved with
+// the project. A strip only runs while its group's STRIP switch is on: an Easy Strip delays the sound by all its
+// modules' delays (16 ms, even with every module off), so with every switch off the kit keeps its own 7.7 ms.
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Kit/OhEngine.h"
+#include "../EasyStrip/PluginProcessor.h"
+
+// an Easy Strip inside the kit: it keeps the Easy Strip's own name, so your Easy Strip presets are found
+struct KitStrip : public EasyStripAudioProcessor {
+    juce::String getPresetFolderName() const override { return "Easy Strip"; }
+    const juce::String getName() const override { return "Easy Strip"; }
+};
 
 // a loaded sample: mono, at the engine's 48 kHz
 struct KitSample { std::vector<float> data; float peak = 1; juce::String path; };
@@ -32,7 +44,7 @@ public:
     bool hasEditor() const override { return true; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 6.0; }
+    double getTailLengthSeconds() const override { double t = 6.0; for (auto& st : strips) if (st) t = std::max(t, st->getTailLengthSeconds()); return t; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -54,6 +66,9 @@ public:
     void clearSample(int ch);
     juce::String samplePath(int ch) const;
     std::function<void()> onSamplesChanged;                    // (the window refreshes its names)
+
+    // each group's Easy Strip (for the window: open its own window)
+    EasyStripAudioProcessor& getStrip(int g) { return *strips[size_t(g)]; }
     enum SampleMode { SmpOff, SmpLayer, SmpReplace };
 
 private:
@@ -65,7 +80,14 @@ private:
         float gl = 0, gr = 0, tl = 0, tr = 0;                  // gains now / at the block's end (ramped: no zipper noise)
         int group = 0;
     };
-    struct GroupBus { std::atomic<float>* vol = nullptr; std::atomic<float>* mute = nullptr; float g = 0, t = 0; std::vector<float> L, R, dL, dR; int dPos = 0; };   // dL/dR: the delay line (see 0.3)
+    struct GroupBus {
+        std::atomic<float>* vol = nullptr; std::atomic<float>* mute = nullptr; float g = 0, t = 0; std::vector<float> L, R, dL, dR; int dPos = 0;   // dL/dR: the delay line (see 0.3)
+        std::vector<float> cL, cR; int cPos = 0, cDelay = 0;    // after the strip: waits for the slowest strip (0.5)
+        std::atomic<float>* stripOn = nullptr; bool wasOn = false;
+    };
+    std::array<std::unique_ptr<KitStrip>, NUM_GROUPS> strips;
+    int stripLatency = 0, reportedLatency = -1; double stripRate = 0; int stripBlock = 0;
+    void alignStrips(int m);
 
     kit::Kit kit; kit::Cymbals cymbals; kit::Overheads oh;
     std::vector<float> ohL, ohR, ohNoise;                               // (the overheads' convolution, already late by the latency)

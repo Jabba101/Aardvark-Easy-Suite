@@ -1507,3 +1507,21 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - Test host: Replace v1 peak -4.00 dB (= kick level), v0.5 -15.9 (want -16); Replace removes the drum from the
   overheads; Layer adds exactly the sample; state round trip keeps the file and mode. Snapshots of both tabs checked.
 - Later: several samples per drum by velocity (layers) and round-robin; "model this sample".
+
+== 25 Nov 2026: user bounced 0.4 with layered drums (kit_test_03) - happy; one hit at 15.5 s clipped 8 samples ==
+
+== 0.5.0 GROUP STRIPS ==
+- An Easy Strip (the real EasyStripAudioProcessor - all 15 modules, presets, its own HOLOGRAM window) on each group:
+  kick, snare, toms, cymbals, overheads. Runs on the group bus at 48 kHz after the overheads' delay line and width,
+  before the group fader. Sidechain bus disabled. KitStrip keeps the "Easy Strip" preset folder / name, so the
+  user's own Easy Strip presets show up. Strip state saved per group (strip_<group>, base64).
+- An Easy Strip always delays by all its modules' delays: 761 samples (15.9 ms) even with every module off. So each
+  group has a STRIP switch (grp_<group>_strip, default off): off = not run, no delay. The kit's latency = 368 +
+  the slowest ON strip's; every group waits for the slowest (compensating delay after the strip, up to 8000).
+  Switching a strip on resets it first. The Strips tab ticks ON by itself once a module in that strip is on.
+- Build: KIT_STRIP_SOURCES (the strip's sources + all module sources) with EASY_STRIP_MODULE=1 and
+  EASY_STRIP_INSIDE_KIT=1 (Easy Strip's createPluginFilter is skipped inside the kit); links juce_dsp, StripFonts.
+- Checked: all strips off = bit-identical to 0.3/0.4; a strip ON with no modules = identical, 761 samples later;
+  snare strip COMP (threshold -35) takes the snare's peak -9.0 -> -10.6 dB and leaves the kick bit-identical.
+  Strip window 1440 x 824 (fits 1080p). CPU on the test groove ~7-9% of real time here.
+- Next: the full window (UI), with an output meter.

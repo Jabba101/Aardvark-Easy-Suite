@@ -44,6 +44,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
         juce::String id = juce::String("grp_") + GROUP_IDS[g], name = juce::String(GROUP_LABELS[g]) + " group";
         l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_vol", 2}, name + " volume", juce::NormalisableRange<float>(-60.f, 12.f, 0.1f, 2.5f), 0.f, dB));
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_mute", 2}, name + " mute", false));
+        l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_strip", 5}, name + " strip", false));
         if (g == AardvarkKitProcessor::GOverheads) {
             l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_solo", 3}, name + " solo", false));
             l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_width", 3}, name + " width", juce::NormalisableRange<float>(0.f, 150.f, 1.f), 100.f, juce::AudioParameterFloatAttributes().withLabel("%")));
@@ -81,8 +82,16 @@ AardvarkKitProcessor::AardvarkKitProcessor()
     for (int g = 0; g < NUM_GROUPS; ++g) {
         juce::String id = juce::String("grp_") + GROUP_IDS[g];
         groups[size_t(g)].vol = params.getRawParameterValue(id + "_vol"); groups[size_t(g)].mute = params.getRawParameterValue(id + "_mute");
+        groups[size_t(g)].stripOn = params.getRawParameterValue(id + "_strip");
     }
     formats.registerBasicFormats();
+    // the group strips (a sidechain isn't used inside the kit)
+    for (int g = 0; g < NUM_GROUPS; ++g) {
+        strips[size_t(g)] = std::make_unique<KitStrip>();
+        auto& st = *strips[size_t(g)];
+        if (auto* sc = st.getBus(true, 1)) sc->enable(false);
+        TrackProperties tp; tp.name = juce::String("Kit ") + GROUP_LABELS[g]; st.updateTrackProperties(tp);
+    }
     slots.resize(CHANNELS.size());
     for (size_t i = 0; i < CHANNELS.size(); ++i) {
         juce::String id = juce::String("ch_") + CHANNELS[i].id; SampleSlot& sl = slots[i];
@@ -130,7 +139,11 @@ void AardvarkKitProcessor::prepareToPlay(double sampleRate, int maxBlock) {
     mono.assign(m, 0.f); outL.assign(m, 0.f); outR.assign(m, 0.f); ohNoise.assign(m, 0.f);
     for (auto& g : groups) { g.L.assign(m, 0.f); g.R.assign(m, 0.f); g.dL.assign(size_t(oh.latency()), 0.f); g.dR.assign(size_t(oh.latency()), 0.f); g.dPos = 0; }
     ohL.assign(m, 0.f); ohR.assign(m, 0.f);
-    setLatencySamples(juce::roundToInt(oh.latency() * sampleRate / kit::SR));
+    // the strips run on the group buses at the engine's rate
+    stripRate = kit::SR; stripBlock = int(m);
+    for (auto& st : strips) { st->setPlayConfigDetails(2, 2, kit::SR, int(m)); st->prepareToPlay(kit::SR, int(m)); }
+    for (auto& g : groups) { g.cL.assign(8192, 0.f); g.cR.assign(8192, 0.f); g.cPos = 0; }
+    reportedLatency = -1; alignStrips(0);
 }
 
 // General MIDI drum notes (remapping comes later)
@@ -197,6 +210,27 @@ void AardvarkKitProcessor::updateTargets() {
     for (auto& g : groups) g.t = g.mute->load() > 0.5f ? 0.f : dbGain(g.vol->load());
     if (anySolo && !ohSolo) groups[GOverheads].t = 0.f;        // (soloing a drum or cymbal silences the overheads too)
     ohWidth = pOhWidth->load() / 100.f;
+}
+
+// the strips' delays: each group waits for the slowest strip (only changes when a strip's delay does - the EQ's
+// MASTER mode); the host is told the whole kit's delay
+void AardvarkKitProcessor::alignStrips(int m) {
+    int mx = 0; std::array<int, NUM_GROUPS> lat{};
+    for (size_t g = 0; g < strips.size(); ++g) { lat[g] = groups[g].stripOn && groups[g].stripOn->load() > 0.5f ? strips[g]->getLatencySamples() : 0; mx = std::max(mx, lat[g]); }
+    mx = std::min(mx, 8000);
+    for (size_t gi = 0; gi < groups.size(); ++gi) {
+        GroupBus& g = groups[gi]; g.cDelay = std::min(mx - lat[gi], 8000); if (g.cL.empty()) continue;
+        const int N = int(g.cL.size());
+        for (int i = 0; i < m; ++i) {
+            g.cL[size_t(g.cPos)] = g.L[size_t(i)]; g.cR[size_t(g.cPos)] = g.R[size_t(i)];
+            int rp = g.cPos - g.cDelay; if (rp < 0) rp += N;
+            g.L[size_t(i)] = g.cL[size_t(rp)]; g.R[size_t(i)] = g.cR[size_t(rp)];
+            if (++g.cPos == N) g.cPos = 0;
+        }
+    }
+    stripLatency = mx;
+    const int total = juce::roundToInt((oh.latency() + mx) * (hostRate / kit::SR));
+    if (total != reportedLatency) { reportedLatency = total; setLatencySamples(total); }
 }
 
 // a group bus through its delay line (everything waits for the overheads: see 0.3)
@@ -283,7 +317,16 @@ void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             O.L[size_t(i)] = mid + side; O.R[size_t(i)] = mid - side;
         }
     }
-    // group buses (each group's Easy Strip goes here later) -> the master
+    // each group's Easy Strip, then everyone waits for the slowest
+    for (size_t gi = 0; gi < groups.size(); ++gi) {
+        GroupBus& g = groups[gi]; const bool on = g.stripOn->load() > 0.5f;
+        if (on && !g.wasOn) strips[gi]->reset();               // (switched on: start from rest)
+        g.wasOn = on; if (!on) continue;
+        float* ch[2] = {g.L.data(), g.R.data()};
+        juce::AudioBuffer<float> b(ch, 2, m); juce::MidiBuffer none; strips[gi]->processBlock(b, none);
+    }
+    alignStrips(m);
+    // group buses -> the master
     std::fill(outL.begin(), outL.begin() + m, 0.f); std::fill(outR.begin(), outR.begin() + m, 0.f);
     const float masterT = dbGain(pVolume->load()), inv = 1.f / float(blockLen);
     for (auto& g : groups) {
@@ -305,12 +348,17 @@ void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
 void AardvarkKitProcessor::getStateInformation(juce::MemoryBlock& d) {
     auto st = params.copyState();
-    for (size_t i = 0; i < CHANNELS.size(); ++i) st.setProperty(juce::String("smp_") + CHANNELS[i].id, samplePath(int(i)), nullptr);   // (the sample files: by path)
+    for (size_t i = 0; i < CHANNELS.size(); ++i) st.setProperty(juce::String("smp_") + CHANNELS[i].id, samplePath(int(i)), nullptr);
+    for (int g = 0; g < NUM_GROUPS; ++g) { juce::MemoryBlock mb; strips[size_t(g)]->getStateInformation(mb); st.setProperty(juce::String("strip_") + GROUP_IDS[g], mb.toBase64Encoding(), nullptr); }   // (each group's Easy Strip)   // (the sample files: by path)
     if (auto x = st.createXml()) copyXmlToBinary(*x, d);
 }
 void AardvarkKitProcessor::setStateInformation(const void* d, int n) {
     auto x = getXmlFromBinary(d, n); if (!x) return;
     auto st = juce::ValueTree::fromXml(*x); params.replaceState(st);
+    for (int g = 0; g < NUM_GROUPS; ++g) {
+        juce::String b64 = st.getProperty(juce::String("strip_") + GROUP_IDS[g]).toString(); if (b64.isEmpty()) continue;
+        juce::MemoryBlock mb; if (mb.fromBase64Encoding(b64)) strips[size_t(g)]->setStateInformation(mb.getData(), int(mb.getSize()));
+    }
     for (size_t i = 0; i < CHANNELS.size(); ++i) {
         juce::String p = st.getProperty(juce::String("smp_") + CHANNELS[i].id).toString();
         if (p.isEmpty()) clearSample(int(i)); else if (p != samplePath(int(i))) loadSample(int(i), juce::File(p));

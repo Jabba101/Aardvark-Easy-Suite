@@ -471,11 +471,21 @@ add_holo_look(EasyLimiter 14)
 add_holo_look(EasyUnbleed 15)   # (not in the strip: its own panel, HoloUnbleed.cpp)
 
 # ---- Aardvark Kit: the modelled drum kit, an instrument ---------------------
+# (an Easy Strip on each group: the strip's own sources, built in the same way)
+set(KIT_STRIP_SOURCES
+    Effects/LoudnessMeter.h Effects/GainStager.h Effects/ConsoleColour.h Shared/MixNetwork.h
+    Plugins/EasyStrip/PluginProcessor.h Plugins/EasyStrip/PluginProcessor.cpp
+    Plugins/EasyStrip/PluginEditor.h Plugins/EasyStrip/PluginEditor.cpp
+    Plugins/EasyStrip/StripPresets.h Plugins/EasyStrip/StripSettings.h Plugins/EasyStrip/StripSettings.cpp
+    Plugins/EasyStrip/HoloLook.h Plugins/EasyStrip/HoloLook.cpp Plugins/EasyStrip/HoloControls.h Plugins/EasyStrip/HoloControls.cpp
+    Plugins/EasyStrip/HoloScreen.h Plugins/EasyStrip/HoloScreen.cpp Plugins/EasyStrip/HoloView.h Plugins/EasyStrip/HoloView.cpp
+    Plugins/EasyStrip/HoloSlabs.h Plugins/EasyStrip/HoloSlabs.cpp
+    ${STRIP_MODULE_SOURCES})
 add_easy_plugin(AardvarkKit
     INSTRUMENT
     NAME        "Aardvark Kit"
     CODE        Akit
-    VERSION     0.4.0
+    VERSION     0.5.0
     BUNDLE_ID   com.homestudio.aardvarkkit
     CATEGORIES  Instrument Drum
     SOURCES     Effects/Kit/KitEngine.h
@@ -484,7 +494,8 @@ add_easy_plugin(AardvarkKit
                 Plugins/AardvarkKit/PluginProcessor.h
                 Plugins/AardvarkKit/PluginProcessor.cpp
                 Plugins/AardvarkKit/PluginEditor.h
-                Plugins/AardvarkKit/PluginEditor.cpp)
+                Plugins/AardvarkKit/PluginEditor.cpp
+                ${KIT_STRIP_SOURCES})
 
 juce_add_binary_data(KitData
     HEADER_NAME KitData.h
@@ -494,7 +505,9 @@ juce_add_binary_data(KitData
                 Plugins/AardvarkKit/Data/ohdata.txt
                 Plugins/AardvarkKit/Data/ohir.bin)
 set_target_properties(KitData PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(AardvarkKit PRIVATE KitData pffft)
+target_link_libraries(AardvarkKit PRIVATE KitData pffft juce::juce_dsp StripFonts)
+target_compile_definitions(AardvarkKit PRIVATE EASY_STRIP_MODULE=1 EASY_STRIP_INSIDE_KIT=1)
+target_include_directories(AardvarkKit PRIVATE Plugins/EasyStrip)
 if(MSVC)
     target_compile_options(AardvarkKit PRIVATE /arch:AVX)   # (the rings run far faster; any PC since 2011 has AVX)
 endif()

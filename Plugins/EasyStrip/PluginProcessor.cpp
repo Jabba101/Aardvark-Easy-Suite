@@ -849,7 +849,9 @@ juce::AudioProcessorEditor* EasyStripAudioProcessor::createEditor()
     return new EasyStripAudioProcessorEditor (*this);
 }
 
+#if ! EASY_STRIP_INSIDE_KIT   // (inside Aardvark Kit, the strips are the kit's group effects, not a plugin of their own)
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new EasyStripAudioProcessor();
 }
+#endif

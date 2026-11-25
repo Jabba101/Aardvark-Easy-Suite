@@ -76,12 +76,69 @@ struct AardvarkKitEditor::SamplesPage : public juce::Component {
     }
 };
 
+// ---- the Strips tab: each group's Easy Strip ---------------------------------------------------------------------
+struct AardvarkKitEditor::StripsPage : public juce::Component, private juce::Timer {
+    struct StripWindow : public juce::DocumentWindow {
+        StripWindow(const juce::String& title, juce::AudioProcessorEditor* ed)
+            : DocumentWindow(title, BG, juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton) {
+            setUsingNativeTitleBar(true); setContentOwned(ed, true); setResizable(ed->isResizable(), false);
+            centreWithSize(getWidth(), getHeight()); setVisible(true);
+        }
+        void closeButtonPressed() override { setVisible(false); if (onClose) onClose(); }
+        std::function<void()> onClose;
+    };
+    AardvarkKitProcessor& proc; juce::Label help; std::array<juce::TextButton, AardvarkKitProcessor::NUM_GROUPS> buttons;
+    std::array<juce::ToggleButton, AardvarkKitProcessor::NUM_GROUPS> ins;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, AardvarkKitProcessor::NUM_GROUPS> inAtt;
+    std::array<std::unique_ptr<StripWindow>, AardvarkKitProcessor::NUM_GROUPS> windows;
+
+    explicit StripsPage(AardvarkKitProcessor& p) : proc(p) {
+        help.setText("Each group can run through its own Easy Strip - every module, presets and all - before its group fader. "
+                     "ON puts the strip in (it adds about 16 ms of delay, which your DAW makes up for); switching on any of "
+                     "its modules ticks it for you. "
+                     "Settings are saved with your project.", juce::dontSendNotification);
+        help.setColour(juce::Label::textColourId, DIM); help.setJustificationType(juce::Justification::topLeft); addAndMakeVisible(help);
+        for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) {
+            auto& b = buttons[size_t(g)]; b.setButtonText(juce::String(AardvarkKitProcessor::groupLabel(g)).toUpperCase() + " STRIP");
+            b.onClick = [this, g] { open(g); }; addAndMakeVisible(b);
+            auto& t = ins[size_t(g)]; t.setButtonText("ON"); t.setColour(juce::ToggleButton::textColourId, TEXT); addAndMakeVisible(t);
+            inAtt[size_t(g)] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.params, juce::String("grp_") + AardvarkKitProcessor::groupId(g) + "_strip", t);
+        }
+        startTimer(300);
+    }
+    ~StripsPage() override { stopTimer(); for (auto& w : windows) w.reset(); }
+    // (a module switched on in a strip that isn't in yet: put it in)
+    void timerCallback() override {
+        for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) {
+            auto* p = proc.params.getParameter(juce::String("grp_") + AardvarkKitProcessor::groupId(g) + "_strip");
+            if (!p || p->getValue() > 0.5f) continue;
+            auto& st = proc.getStrip(g); bool any = false;
+            for (int m = 0; m < EasyStripAudioProcessor::numModules; ++m) any |= st.isModuleOn(m);
+            if (any) { p->beginChangeGesture(); p->setValueNotifyingHost(1.f); p->endChangeGesture(); }
+        }
+    }
+    void open(int g) {
+        auto& w = windows[size_t(g)];
+        if (w) { w->setVisible(true); w->toFront(true); return; }
+        auto* ed = proc.getStrip(g).createEditorAndMakeActive(); if (!ed) return;
+        w = std::make_unique<StripWindow>(juce::String("Aardvark Kit - ") + AardvarkKitProcessor::groupLabel(g) + " strip", ed);
+        w->onClose = [this, g] { juce::MessageManager::callAsync([sp = juce::Component::SafePointer<StripsPage>(this), g] { if (sp) sp->windows[size_t(g)].reset(); }); };
+    }
+    void paint(juce::Graphics& g) override { g.fillAll(BG); }
+    void resized() override {
+        auto a = getLocalBounds().reduced(12, 8); help.setBounds(a.removeFromTop(40)); a.removeFromTop(10);
+        for (size_t g = 0; g < buttons.size(); ++g) { auto r = a.removeFromTop(44); buttons[g].setBounds(r.removeFromLeft(260)); r.removeFromLeft(16); ins[g].setBounds(r.removeFromLeft(80)); a.removeFromTop(10); }
+    }
+};
+
 // ---- the window ------------------------------------------------------------------------------------------------
 AardvarkKitEditor::AardvarkKitEditor(AardvarkKitProcessor& p) : AudioProcessorEditor(p), proc(p) {
     mixer = std::make_unique<juce::GenericAudioProcessorEditor>(p);
     samples = std::make_unique<SamplesPage>(p);
     tabs.addTab("Mixer", BG, mixer.get(), false);
     tabs.addTab("Samples", BG, samples.get(), false);
+    stripsPage = std::make_unique<StripsPage>(p);
+    tabs.addTab("Strips", BG, stripsPage.get(), false);
     tabs.setTabBarDepth(30);
     addAndMakeVisible(tabs);
     proc.onSamplesChanged = [this] { juce::MessageManager::callAsync([sp = juce::Component::SafePointer<SamplesPage>(samples.get())] { if (sp) sp->refresh(); }); };
@@ -89,7 +146,7 @@ AardvarkKitEditor::AardvarkKitEditor(AardvarkKitProcessor& p) : AudioProcessorEd
     setSize(820, 560);
 }
 
-AardvarkKitEditor::~AardvarkKitEditor() { proc.onSamplesChanged = nullptr; }
+AardvarkKitEditor::~AardvarkKitEditor() { proc.onSamplesChanged = nullptr; stripsPage.reset(); }
 
 void AardvarkKitEditor::paint(juce::Graphics& g) { g.fillAll(BG); }
 void AardvarkKitEditor::resized() { tabs.setBounds(getLocalBounds()); }
