@@ -1451,3 +1451,16 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   Stroke variation on/off. Generic window. Engine at 48 kHz, other host rates resampled (44.1k matches within 0.1 dB).
 - Linux test host: load 1.4 s, a 12 s groove renders at 2.8% of real time (no overheads in the core).
 - Next: user tests in Samplitude -> mixer/groups (volume, pan, mute, solo, group buses, overheads bus).
+
+== 25 Nov 2026: user tested 0.1 in Samplitude ==
+- "appears to be working perfectly well - everything sounds correct". Ride STICK change is subtle: the nylon-tip
+  stick type is expected to make the real difference (later).
+
+== 0.2.0 MIXER ==
+- 13 channels: Kick (both beaters), Snare, Side stick, Tom 10/12/14, Hi-hats, Ride, Crash 17/18/19/20, China.
+  Each: volume (-60 = off .. +12 dB), pan (L100..C..R100, defaults as before), mute, solo (any solo -> only soloed play).
+- 4 group buses: Kick, Snare (snare + side stick), Toms, Cymbals - volume + mute. Then the master Volume.
+  The group buses are the insert points for each group's Easy Strip (next-but-one step). Overheads bus comes with
+  the overheads engine.
+- All gains ramp across each block (no zipper noise or clicks). Muting keeps the engine running so tails carry on.
+- Checked with the test host: default level exactly as 0.1; solo, mutes, group volume and hard pan all behave.

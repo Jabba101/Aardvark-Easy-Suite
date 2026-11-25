@@ -3,54 +3,112 @@
 #include <sstream>
 
 namespace {
+// listening balance (peak dB of a full stroke at 0 dB) and pan (-1 left .. +1 right, drummer's view)
+const std::vector<AardvarkKitProcessor::ChannelDef> CHANNELS = {
+    {"kick", "Kick", AardvarkKitProcessor::GKick, -4, 0},
+    {"snare", "Snare", AardvarkKitProcessor::GSnare, -4, 0.05f},
+    {"sidestick", "Side stick", AardvarkKitProcessor::GSnare, -6, 0.05f},
+    {"tom10", "Tom 10", AardvarkKitProcessor::GToms, -6, -0.15f},
+    {"tom12", "Tom 12", AardvarkKitProcessor::GToms, -6, 0.1f},
+    {"tom14", "Tom 14", AardvarkKitProcessor::GToms, -6, 0.45f},
+    {"hats", "Hi-hats", AardvarkKitProcessor::GCymbals, -15, -0.5f},
+    {"ride", "Ride", AardvarkKitProcessor::GCymbals, -14, 0.55f},
+    {"crash17", "Crash 17", AardvarkKitProcessor::GCymbals, -9, -0.6f},
+    {"crash18", "Crash 18", AardvarkKitProcessor::GCymbals, -9, 0.4f},
+    {"crash19", "Crash 19", AardvarkKitProcessor::GCymbals, -9, -0.35f},
+    {"crash20", "Crash 20", AardvarkKitProcessor::GCymbals, -9, 0.6f},
+    {"china", "China", AardvarkKitProcessor::GCymbals, -9, 0.75f}};
+// which engine instrument plays through which channel
+struct Route { const char* engine; const char* channel; };
+const Route DRUM_ROUTES[] = {{"kick", "kick"}, {"kick_felt", "kick"}, {"snare", "snare"}, {"sidestick", "sidestick"},
+                             {"tom10", "tom10"}, {"tom12", "tom12"}, {"tom14", "tom14"}};
+const char* GROUP_IDS[] = {"kick", "snare", "toms", "cymbals"};
+const char* GROUP_LABELS[] = {"Kick", "Snare", "Toms", "Cymbals"};
+
+int channelIndex(const std::string& id) { for (size_t i = 0; i < CHANNELS.size(); ++i) if (id == CHANNELS[i].id) return int(i); return -1; }
+
+juce::String panText(float v, int) { int p = juce::roundToInt(v); return p == 0 ? juce::String("C") : (p < 0 ? "L" + juce::String(-p) : "R" + juce::String(p)); }
+float panValue(const juce::String& t) {
+    auto s = t.trim().toUpperCase(); if (s.isEmpty() || s == "C") return 0.f;
+    if (s[0] == 'L') return -s.substring(1).getFloatValue(); if (s[0] == 'R') return s.substring(1).getFloatValue(); return s.getFloatValue();
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
-    l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"volume", 1}, "Volume", juce::NormalisableRange<float>(-30.f, 6.f, 0.1f), -6.f, juce::AudioParameterFloatAttributes().withLabel("dB")));
-    l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"stick", 1}, "Ride stick", juce::NormalisableRange<float>(0.f, 6.f, 0.1f), 6.f, juce::AudioParameterFloatAttributes().withLabel("dB")));
+    auto dB = juce::AudioParameterFloatAttributes().withLabel("dB");
+    l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"volume", 1}, "Volume", juce::NormalisableRange<float>(-30.f, 6.f, 0.1f), -6.f, dB));
+    l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"stick", 1}, "Ride stick", juce::NormalisableRange<float>(0.f, 6.f, 0.1f), 6.f, dB));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"vary", 1}, "Stroke variation", true));
+    for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) {
+        juce::String id = juce::String("grp_") + GROUP_IDS[g], name = juce::String(GROUP_LABELS[g]) + " group";
+        l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_vol", 2}, name + " volume", juce::NormalisableRange<float>(-60.f, 12.f, 0.1f, 2.5f), 0.f, dB));
+        l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_mute", 2}, name + " mute", false));
+    }
+    for (auto& c : CHANNELS) {
+        juce::String id = juce::String("ch_") + c.id, name = c.label;
+        l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_vol", 2}, name + " volume", juce::NormalisableRange<float>(-60.f, 12.f, 0.1f, 2.5f), 0.f, dB));
+        l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_pan", 2}, name + " pan", juce::NormalisableRange<float>(-100.f, 100.f, 1.f), std::round(c.pan * 100.f),
+                                                          juce::AudioParameterFloatAttributes().withStringFromValueFunction(panText).withValueFromStringFunction(panValue)));
+        l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_mute", 2}, name + " mute", false));
+        l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_solo", 2}, name + " solo", false));
+    }
     return l;
 }
-// listening balance (dB at a full stroke) and pan (-1 left .. +1 right, drummer's view) - the mixer comes next
-struct Place { const char* name; float levelDb, pan; };
-const Place DRUM_PLACES[] = {{"kick", -4, 0}, {"kick_felt", -4, 0}, {"snare", -4, 0.05f}, {"sidestick", -6, 0.05f},
-                             {"tom10", -6, -0.15f}, {"tom12", -6, 0.1f}, {"tom14", -6, 0.45f}};
-const Place CYM_PLACES[] = {{"hats", -15, -0.5f}, {"ride", -14, 0.55f}, {"crash17", -9, -0.6f}, {"crash18", -9, 0.4f},
-                            {"crash19", -9, -0.35f}, {"crash20", -9, 0.6f}, {"china", -9, 0.75f}};
+float dbGain(float db) { return db <= -59.9f ? 0.f : std::pow(10.f, db / 20.f); }
 }
+
+const std::vector<AardvarkKitProcessor::ChannelDef>& AardvarkKitProcessor::channelDefs() { return CHANNELS; }
+const char* AardvarkKitProcessor::groupId(int g) { return GROUP_IDS[g]; }
+const char* AardvarkKitProcessor::groupLabel(int g) { return GROUP_LABELS[g]; }
 
 AardvarkKitProcessor::AardvarkKitProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       params(*this, nullptr, "AardvarkKit", makeLayout()) {
     pVolume = params.getRawParameterValue("volume"); pStick = params.getRawParameterValue("stick"); pVary = params.getRawParameterValue("vary");
+    channels.resize(CHANNELS.size());
+    for (size_t i = 0; i < CHANNELS.size(); ++i) {
+        juce::String id = juce::String("ch_") + CHANNELS[i].id; Channel& c = channels[i];
+        c.vol = params.getRawParameterValue(id + "_vol"); c.pan = params.getRawParameterValue(id + "_pan");
+        c.mute = params.getRawParameterValue(id + "_mute"); c.solo = params.getRawParameterValue(id + "_solo"); c.group = CHANNELS[i].group;
+    }
+    for (int g = 0; g < NUM_GROUPS; ++g) {
+        juce::String id = juce::String("grp_") + GROUP_IDS[g];
+        groups[size_t(g)].vol = params.getRawParameterValue(id + "_vol"); groups[size_t(g)].mute = params.getRawParameterValue(id + "_mute");
+    }
     { std::istringstream in(std::string(KitData::kitdata_txt, size_t(KitData::kitdata_txtSize))); kit.load(in); }
     { std::istringstream in(std::string(KitData::cymdata_txt, size_t(KitData::cymdata_txtSize))); cymbals.load(in); }
     int maxRings = 0; for (auto& kv : kit.drums) for (auto& l : kv.second.layers) maxRings = std::max(maxRings, int(l.f.size()));
-    // each instrument scaled so a full stroke peaks at its listening level (as kit.py)
+    // each instrument scaled so a full stroke peaks at its channel's listening level (as kit.py)
     std::vector<float> tmp(static_cast<size_t>(kit::SR), 0.f);
-    for (auto& p : DRUM_PLACES) {
-        auto it = kit.drums.find(p.name); if (it == kit.drums.end()) continue;
-        DrumSlot& s = drums[p.name]; s.drum = &it->second; s.pan = p.pan;
+    for (auto& r : DRUM_ROUTES) {
+        auto it = kit.drums.find(r.engine); int ch = channelIndex(r.channel); if (it == kit.drums.end() || ch < 0) continue;
+        DrumSlot& s = drums[r.engine]; s.drum = &it->second; s.ch = ch;
         for (auto& v : s.v) v.reserve(maxRings);
         float g = 1; const kit::Layer* L = kit.pick(*s.drum, 1.f, g); kit::DrumVoice probe; probe.reserve(maxRings);
         std::fill(tmp.begin(), tmp.end(), 0.f); probe.start(*L, g, kit::Human{}, rng); probe.render(tmp.data(), int(0.6 * kit::SR));
         float pk = 1e-9f; for (float x : tmp) pk = std::max(pk, std::fabs(x));
-        s.gain = std::pow(10.f, p.levelDb / 20.f) / pk;
+        s.gain = std::pow(10.f, CHANNELS[size_t(ch)].levelDb / 20.f) / pk;
     }
-    for (auto& p : CYM_PLACES) {
-        auto it = cymbals.all.find(p.name); if (it == cymbals.all.end()) continue;
-        CymSlot& s = cyms[p.name]; s.cym = &it->second; s.pan = p.pan;
+    for (size_t ch = 0; ch < CHANNELS.size(); ++ch) {
+        auto it = cymbals.all.find(CHANNELS[ch].id); if (it == cymbals.all.end()) continue;
+        CymSlot& s = cyms[CHANNELS[ch].id]; s.cym = &it->second; s.ch = int(ch);
         const kit::CymFit* F = s.cym->fits.empty() ? nullptr : &s.cym->fits[0]; if (!F) continue;
         std::fill(tmp.begin(), tmp.end(), 0.f); s.cym->hit(F, 0.9f); s.cym->render(tmp.data(), int(0.3 * kit::SR));
         float pk = 1e-9f; for (int i = 0; i < int(0.3 * kit::SR); ++i) pk = std::max(pk, std::fabs(tmp[size_t(i)]));
-        s.gain = std::pow(10.f, p.levelDb / 20.f) / pk;
+        s.gain = std::pow(10.f, CHANNELS[ch].levelDb / 20.f) / pk;
         s.cym->strokes.clear(); for (auto& o : s.cym->osc) o.amp = 0; std::fill(s.cym->washAmp.begin(), s.cym->washAmp.end(), 0.f);
     }
+    updateTargets();
+    for (auto& c : channels) { c.gl = c.tl; c.gr = c.tr; }
+    for (auto& g : groups) g.g = g.t;
+    masterG = dbGain(pVolume->load());
 }
 
 void AardvarkKitProcessor::prepareToPlay(double sampleRate, int maxBlock) {
     hostRate = sampleRate; fracCarry = 0; interpL.reset(); interpR.reset();
     size_t m = size_t(std::ceil(maxBlock * kit::SR / sampleRate)) + 64;
     mono.assign(m, 0.f); outL.assign(m, 0.f); outR.assign(m, 0.f);
+    for (auto& g : groups) { g.L.assign(m, 0.f); g.R.assign(m, 0.f); }
 }
 
 // General MIDI drum notes (remapping comes later)
@@ -92,9 +150,26 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
     }
 }
 
-void AardvarkKitProcessor::addPanned(const float* src, float* L, float* R, int n, float gain, float pan) {
-    const float gl = gain * std::sqrt(2.f) * std::cos((pan + 1) * 0.78539816f), gr = gain * std::sqrt(2.f) * std::sin((pan + 1) * 0.78539816f);
-    for (int i = 0; i < n; ++i) { L[i] += src[i] * gl; R[i] += src[i] * gr; }
+// the mixer's settings now -> the gains each channel and group ramps to over this block
+void AardvarkKitProcessor::updateTargets() {
+    bool anySolo = false; for (auto& c : channels) anySolo |= c.solo->load() > 0.5f;
+    for (auto& c : channels) {
+        bool on = c.mute->load() < 0.5f && (!anySolo || c.solo->load() > 0.5f);
+        float g = on ? dbGain(c.vol->load()) : 0.f, p = juce::jlimit(-1.f, 1.f, c.pan->load() / 100.f);
+        c.tl = g * std::sqrt(2.f) * std::cos((p + 1) * 0.78539816f); c.tr = g * std::sqrt(2.f) * std::sin((p + 1) * 0.78539816f);
+    }
+    for (auto& g : groups) g.t = g.mute->load() > 0.5f ? 0.f : dbGain(g.vol->load());
+}
+
+void AardvarkKitProcessor::mixInto(int ch, const float* src, int from, int n) {
+    Channel& c = channels[size_t(ch)]; GroupBus& G = groups[size_t(c.group)];
+    if (c.gl == 0 && c.gr == 0 && c.tl == 0 && c.tr == 0) return;
+    const float inv = 1.f / float(std::max(1, blockLen));
+    float* L = G.L.data() + from; float* R = G.R.data() + from;
+    for (int i = 0; i < n; ++i) {
+        float u = float(from + i) * inv, gl = c.gl + (c.tl - c.gl) * u, gr = c.gr + (c.tr - c.gr) * u;
+        L[i] += src[i] * gl; R[i] += src[i] * gr;
+    }
 }
 
 void AardvarkKitProcessor::renderEngine(int from, int to) {
@@ -103,13 +178,15 @@ void AardvarkKitProcessor::renderEngine(int from, int to) {
         DrumSlot& s = kv.second; bool any = false; for (auto& v : s.v) any |= v.active; if (!any) continue;
         std::fill(mono.begin(), mono.begin() + n, 0.f);
         for (auto& v : s.v) v.render(mono.data(), n);
-        addPanned(mono.data(), outL.data() + from, outR.data() + from, n, s.gain, s.pan);
+        for (int i = 0; i < n; ++i) mono[size_t(i)] *= s.gain;
+        mixInto(s.ch, mono.data(), from, n);
     }
     for (auto& kv : cyms) {
         CymSlot& s = kv.second; if (s.cym->strokes.empty() && std::all_of(s.cym->osc.begin(), s.cym->osc.end(), [](const kit::Cymbal::Osc& o) { return o.amp <= 0; })) { s.cym->now += n; continue; }
         std::fill(mono.begin(), mono.begin() + n, 0.f);
         s.cym->render(mono.data(), n);
-        addPanned(mono.data(), outL.data() + from, outR.data() + from, n, s.gain, s.pan);
+        for (int i = 0; i < n; ++i) mono[size_t(i)] *= s.gain;
+        mixInto(s.ch, mono.data(), from, n);
     }
 }
 
@@ -119,8 +196,9 @@ void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     // the engine runs at 48 kHz (the recordings' rate); other host rates are converted after
     const double ratio = kit::SR / hostRate;
     double want = n * ratio + fracCarry; int m = int(std::floor(want)); fracCarry = want - m;
-    m = std::min(m, int(outL.size()) - 8);
-    std::fill(outL.begin(), outL.begin() + m, 0.f); std::fill(outR.begin(), outR.begin() + m, 0.f);
+    m = std::min(m, int(outL.size()) - 8); blockLen = std::max(1, m);
+    for (auto& g : groups) { std::fill(g.L.begin(), g.L.begin() + m, 0.f); std::fill(g.R.begin(), g.R.begin() + m, 0.f); }
+    updateTargets();
     int pos = 0;
     for (const auto meta : midi) {
         const auto msg = meta.getMessage();
@@ -129,13 +207,24 @@ void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         if (msg.isNoteOn()) noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
     }
     renderEngine(pos, m);
-    const float vol = juce::Decibels::decibelsToGain(pVolume->load());
+    for (auto& c : channels) { c.gl = c.tl; c.gr = c.tr; }
+    // group buses (each group's Easy Strip goes here later) -> the master
+    std::fill(outL.begin(), outL.begin() + m, 0.f); std::fill(outR.begin(), outR.begin() + m, 0.f);
+    const float masterT = dbGain(pVolume->load()), inv = 1.f / float(blockLen);
+    for (auto& g : groups) {
+        if (g.g == 0 && g.t == 0) continue;
+        for (int i = 0; i < m; ++i) {
+            float u = float(i) * inv, k = (g.g + (g.t - g.g) * u) * (masterG + (masterT - masterG) * u);
+            outL[size_t(i)] += g.L[size_t(i)] * k; outR[size_t(i)] += g.R[size_t(i)] * k;
+        }
+        g.g = g.t;
+    }
+    masterG = masterT;
     float* L = buffer.getWritePointer(0); float* R = buffer.getWritePointer(1);
     if (std::abs(hostRate - kit::SR) < 0.5) {
-        for (int i = 0; i < n; ++i) { L[i] = outL[size_t(i)] * vol; R[i] = outR[size_t(i)] * vol; }
+        for (int i = 0; i < n; ++i) { L[i] = outL[size_t(i)]; R[i] = outR[size_t(i)]; }
     } else {
         interpL.process(double(m) / n, outL.data(), L, n); interpR.process(double(m) / n, outR.data(), R, n);
-        buffer.applyGain(vol);
     }
 }
 
