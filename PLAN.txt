@@ -1326,7 +1326,9 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - USER APPROVED the toms (fills v2 "good"). THE WHOLE CURRENT KIT IS MODELLED AND APPROVED (25 Nov):
   cymbals (DevTools/CymbalModel/fit/approved: hats, ride, 4 crashes, China) and drums
   (DevTools/SnareModel/fit24/approved: SD296, side stick, kick synthetic + felt, toms 10 / 12 / 14).
-  STILL TO DO: (1) per-stroke variation (snare: rich; kick: simpler - foot / leg; measured from the 6 takes per
-  strength); (2) overhead mics (not modelled for any drum); (3) strength response for the cymbals (soft takes
-  wanted - hats, China most); (4) wire-pulse measurement (unreliable, not audibly a problem); (5) then: one kit
-  playing together, and the step towards a playable VST3 instrument (MIDI).
+  USER (25 Nov): NO MORE RECORDINGS - "we work with what we have". Don't ask for new takes.
+  STILL TO DO: (1) per-stroke variation for the snare (rich), toms (user asked), kick (simpler - foot / leg),
+  measured from the takes we have (6 per strength; kick synthetic 5); (2) overhead mics (recorded, not yet
+  modelled); (3) cymbal strength response stays the rule (softer = quieter throughout) - no soft cymbal takes will
+  come; the Sweet K brush takes are the only soft-strike data; (4) wire-pulse measurement (unreliable, not audibly
+  a problem); (5) then: one kit playing together, and the step towards a playable VST3 instrument (MIDI).
