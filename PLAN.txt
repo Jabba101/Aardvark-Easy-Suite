@@ -1525,3 +1525,15 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   snare strip COMP (threshold -35) takes the snare's peak -9.0 -> -10.6 dB and leaves the kick bit-identical.
   Strip window 1440 x 824 (fits 1080p). CPU on the test groove ~7-9% of real time here.
 - Next: the full window (UI), with an output meter.
+
+== 25 Nov 2026 evening: USER - 0.5.0 CRASHES SAMPLITUDE as soon as it's added to a MIDI track ==
+- Not reproduced. DevTools/PluginLoadTest (a tiny VST3 host, -DEASY_DEVHOST=ON) + .github/workflows/loadtest.yml
+  (Windows, debug info, under cdb): load, play before prepare, prepare, play, state round trip, window ON SCREEN
+  while playing 2.5 s, resize, close, second instance, 1 MB / 256 kB / 128 kB stacks, an Easy Strip loaded
+  alongside - all pass on Windows and Linux. Memory ~170 MB. Instruction check (dumpbin): the kit has the same
+  589 post-Sandy-Bridge instructions as Easy Strip (runtime-dispatched library code: libwebp, MSVC STL), so not
+  the user's i7-2600K.
+- Fixed anyway (0.5.1): processBlock before prepareToPlay (outL empty -> negative sizes) now outputs silence;
+  a block bigger than announced is played in pieces.
+- Asked the user: what exactly happens (message? which file named?), was Samplitude closed while replacing the
+  .vst3 (a half-copied bundle), and to rescan plugins.

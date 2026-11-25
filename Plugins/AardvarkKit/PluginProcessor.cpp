@@ -134,7 +134,7 @@ AardvarkKitProcessor::AardvarkKitProcessor()
 }
 
 void AardvarkKitProcessor::prepareToPlay(double sampleRate, int maxBlock) {
-    hostRate = sampleRate; fracCarry = 0; interpL.reset(); interpR.reset();
+    hostRate = sampleRate; fracCarry = 0; interpL.reset(); interpR.reset(); preparedBlock = std::max(1, maxBlock);
     size_t m = size_t(std::ceil(maxBlock * kit::SR / sampleRate)) + 64;
     mono.assign(m, 0.f); outL.assign(m, 0.f); outR.assign(m, 0.f); ohNoise.assign(m, 0.f);
     for (auto& g : groups) { g.L.assign(m, 0.f); g.R.assign(m, 0.f); g.dL.assign(size_t(oh.latency()), 0.f); g.dR.assign(size_t(oh.latency()), 0.f); g.dPos = 0; }
@@ -287,6 +287,21 @@ void AardvarkKitProcessor::renderEngine(int from, int to) {
 }
 
 void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    const int n = buffer.getNumSamples();
+    if (outL.empty() || preparedBlock <= 0 || buffer.getNumChannels() < 2) { buffer.clear(); return; }   // (not prepared yet)
+    if (n <= preparedBlock) { processChunk(buffer, midi); return; }
+    // a bigger block than the host said it would send: in pieces, each with its own notes
+    for (int start = 0; start < n; start += preparedBlock) {
+        const int len = std::min(preparedBlock, n - start);
+        float* ch[2] = {buffer.getWritePointer(0) + start, buffer.getWritePointer(1) + start};
+        juce::AudioBuffer<float> part(ch, 2, len); juce::MidiBuffer pm;
+        for (const auto meta : midi) if (meta.samplePosition >= start && meta.samplePosition < start + len) pm.addEvent(meta.getMessage(), meta.samplePosition - start);
+        processChunk(part, pm);
+    }
+    for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear(c, 0, n);
+}
+
+void AardvarkKitProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals noDenormals;                       // (fading rings would otherwise crawl - see the speed test)
     const int n = buffer.getNumSamples(); buffer.clear();
     // the engine runs at 48 kHz (the recordings' rate); other host rates are converted after

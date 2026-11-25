@@ -111,6 +111,9 @@ private:
     void renderSamples(int from, int to);
     int sampleMode(int ch) const;
 
+    int preparedBlock = 0;                                     // (the largest block the host said it would send)
+    void processChunk(juce::AudioBuffer<float>&, juce::MidiBuffer&);
+
     void noteOn(int note, float velocity);
     void renderEngine(int from, int to);                       // engine samples [from, to) into the group buses
     void updateTargets();
