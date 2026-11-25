@@ -511,3 +511,12 @@ target_include_directories(AardvarkKit PRIVATE Plugins/EasyStrip)
 if(MSVC)
     target_compile_options(AardvarkKit PRIVATE /arch:AVX)   # (the rings run far faster; any PC since 2011 has AVX)
 endif()
+
+# ---- DevTools: a tiny VST3 host for crash hunting (off unless asked for) ----
+option(EASY_DEVHOST "Build the plugin load test host" OFF)
+if(EASY_DEVHOST)
+    juce_add_console_app(PluginLoadTest)
+    target_sources(PluginLoadTest PRIVATE DevTools/PluginLoadTest/main.cpp)
+    target_compile_definitions(PluginLoadTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(PluginLoadTest PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_recommended_config_flags)
+endif()

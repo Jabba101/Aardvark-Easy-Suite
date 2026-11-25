@@ -1,0 +1,46 @@
+# DevTools: builds Aardvark Kit with debug information plus a tiny test host, loads the
+# kit in it on Windows under the debugger, and prints where it crashes (if it does).
+name: Plugin load test (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'DevTools/PluginLoadTest/**'
+      - '.github/workflows/loadtest.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Set up the build (with debug information)
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DEASY_LTO=OFF -DEASY_DEVHOST=ON
+          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Z7" "-DCMAKE_C_FLAGS_RELEASE=/O2 /DNDEBUG /Z7"
+          "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG" "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG"
+      - name: Build the kit and the test host
+        shell: bash
+        run: cmake --build build --target AardvarkKit_VST3 PluginLoadTest --parallel 2>&1 | grep -E "error|warning C4700|FAILED|Linking" | head -60
+      - name: Load the kit (under the debugger)
+        shell: pwsh
+        run: |
+          $host_exe = Get-ChildItem -Recurse build -Filter PluginLoadTest.exe | Select-Object -First 1
+          $kit = Get-ChildItem -Recurse build -Directory -Filter "Aardvark Kit.vst3" | Select-Object -First 1
+          $cdb = Get-ChildItem -Recurse "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64" -Filter cdb.exe | Select-Object -First 1
+          Write-Host "host: $($host_exe.FullName)`nkit: $($kit.FullName)`ndebugger: $($cdb.FullName)"
+          $sym = (Split-Path $host_exe.FullName) + ";" + (Get-ChildItem -Recurse $kit.FullName -Filter *.pdb | ForEach-Object { $_.DirectoryName } | Select-Object -First 1) + ";" + (Get-ChildItem -Recurse build -Filter "AardvarkKit*.pdb" | ForEach-Object { $_.DirectoryName } | Select-Object -Unique) -join ";"
+          foreach ($args2 in @("44100 512", "48000 1024", "44100 64")) {
+            Write-Host "===== run: $args2"
+            & $cdb.FullName -g -G -y $sym -c ".lines -e; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" av; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" eh; g; q" $host_exe.FullName $kit.FullName $args2.Split(" ") 2>&1 | Select-String -NotMatch "^ModLoad|Symbol search path|^\*\*\*|^Executable search|^CommandLine" | Select-Object -Last 120
+          }
