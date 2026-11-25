@@ -1427,3 +1427,13 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   pulse, click, push, one stroke's variation). kitrender.cpp = command-line checker. enginecheck.py: C++ vs Python,
   bands x time, 4 seeds: typical 0.15-0.45 dB on snare (softest / med / hard), kick, felt kick, tom 12 hard, side stick
   - the same as Python vs itself (0.05-0.39). Load takes ~0.9 s (wire noise FIRs) - do it off the audio thread, or FFT.
+- PLAYABLE CORE, part 2: cymbals + hats in C++. export_cymbals.py -> cymdata.txt (8.7 MB: wash env at 1 ms - can shrink /
+  go binary). cymengine.h: per cymbal ONE set of notes (merged across its fits within 4 Hz; every stroke feeds them, powers
+  added; one wander each - 2 one-pole low-passes at the block rate, scaled to the measured spread), swells with their
+  swell moved per hit, China jitter, click + stick tick (STICK dB), the wash: band tables prepared at load (fine colour by
+  4096-pt random-phase blocks + sqrt-Hann, then each band's bandpass, unit rms, 2 s), strokes adding as power per band,
+  slopes per segment, 0.8 ms fade, the open hat choked over 25 ms. Two fixes to match Python: (1) each band's FILTER
+  START-UP from rest (hat.render filters per stroke from rest, and the fits include it) -> exported 'start' curve (60 ms);
+  (2) all of a fit's bands must read the SAME noise position (one noise, overlapping band edges add coherently; separate
+  positions lost ~1 dB). cymcheck.py: every stroke type within Python's own spread (typical 0.3-0.9 dB), ride pattern
+  (play) 0.14 dB, STICK +6 0.8. Open hat choked by the pedal: ~verified by level after the choke.
