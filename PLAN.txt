@@ -1389,3 +1389,9 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   pedal controller; velocity -> strength layers + measured variation. Controls already found: ride STICK 0..+6 dB,
   kick beater type, later a nylon-tip stick. Cymbal chokes. CPU on the i7-2600K is the real constraint - measure the
   modal engine in real time EARLY, before any UI. UI: Easy Strip look, a kit view to audition, the mixer below.
+- USER: a SAMPLE IMPORT option too - "I will not always want this identical kit every time despite it being a
+  versatile good start". Options noted: (1) sample playback per slot (load WAVs into any element: velocity layers,
+  round-robins, through the same mixer / groups / effects; replace or LAYER with the modelled voice); (2) later,
+  "model this sample": run the fitting pipeline (rings + wires/wash + tick, strength layers) on imported samples to
+  make a NEW modelled drum or cymbal - the tools built 24-25 Nov, ported from Python. Plus tuning / pitch for
+  imported samples, and saving kits as presets.
