@@ -1411,3 +1411,6 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   oscillator, and the overheads' convolution on PFFFT (as Bitch-Slap): 18% -> 5%. Now 11% of one core on the cloud
   Xeon, no fast-math needed (drums 5, overheads 5, cymbals 1). LESSONS FOR THE PLUGIN: ScopedNoDenormals in every
   process block; no per-sample sin / exp / time conversions; PFFFT for convolution.
+- SPEED TEST on GitHub's Windows computer (MSVC build, the exe the user gets): 6% of one core (drums 3, overheads 2,
+  cymbals 1); 0 of 937 blocks over budget, 99.9% within 17%. Artifact Kit-Speed-Test-Windows-2026-11-25-0607 (run
+  45558193527). Waiting for the user's own number on the i7-2600K (expect a few times that, still comfortable).
