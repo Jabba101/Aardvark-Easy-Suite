@@ -43,7 +43,10 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
     # the rings: their measured response to the recorded hit, scaled for this hit -
     # softer = quieter and darker (a longer stick contact), harder = louder and brighter
     tilt = velocity - v_ref
-    lift = 1.0 + 0.010 * (velocity ** 2 - v_ref ** 2) * np.exp(-t / 0.03)
+    if 'glide' in p:   # (24 Nov toms: the MEASURED glide - every ring starts sharp by A and settles with tau)
+        lift = 1.0 + p['glide'][0] * np.exp(-t / p['glide'][1])
+    else:
+        lift = 1.0 + 0.010 * (velocity ** 2 - v_ref ** 2) * np.exp(-t / 0.03)
     head = np.zeros(n)
     # the stick's PUSH (24 Nov): a raised-cosine force lasting pushMs - the rings grow out of it, as on a real head.
     # (Fading the rings in instead smeared a strong 228 Hz ring down into the deep bass - a false thump.)
@@ -89,6 +92,7 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
         head *= ramp
         rr = p.get('ringRise', 0.0)                     # (24 Nov: a softer stroke gets the head moving more slowly)
         if rr > 0: head *= np.where(t < rr, np.sin(0.5 * np.pi * np.clip(t / rr, 0, 1)) ** 2, 1.0)
+    head *= p.get('ringGain', 1.0)                 # (24 Nov: a level trim on the rings, found by the tuner)
     if p.get('ringsHpHz', 0) > 0:
         # (24 Nov SD296: nothing real below ~60 Hz; the rings' fade-in smears some energy down there - a sub thump)
         head = sosfilt(butter(4, p['ringsHpHz'], 'high', fs=SR, output='sos'), head)

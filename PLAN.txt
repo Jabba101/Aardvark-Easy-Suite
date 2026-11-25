@@ -1307,3 +1307,14 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - USER APPROVED the kick. LATER (user): variation for very fast double-pedal speeds - simpler than the snare's
   nuance ("kick is mostly a case of using leg or foot"): small per-stroke differences in timing, level, beater speed.
 - NEXT: toms 10 / 12 / 14 (close mic, Soft / Med / Hard x 6) - with the measured pitch glide.
+- TOMS 10 / 12 / 14 (close mic, Soft / Med / Hard): fit24/Tom{10,12,14}_24.json, tom_glides.json.
+  The fixed-pitch ring fit smeared the toms' GLIDE (first pass 2.4-12.6 dB). glide.py: measure the fundamental's
+  instantaneous pitch -> ratio 1 + A exp(-t/tau) (all rings glide together: head tension); DEGLIDE each take by
+  time-warping (rec/Tom{N}dg_*), fit the rings on that, then render with lift = the measured glide (snare.py
+  p['glide'] replaces the old 1 %-rule). Measured: soft ~1-1.5 semitones, hard 3.4-5.2 semitones sharp at the
+  strike, tau 65-110 ms. Model pitch follows the real 12" within ~1 Hz all the way down.
+  Fit start per strength (3 or 5 ms). tune_attack now also has ringsHpHz for toms (0/40/55/70) and ringGain
+  (0.6-1.1, a ring level trim - the 12" hard rings were 3-5 dB loud). Scores (typical / takes' own spread):
+  10" 2.0 / 1.7, 2.1 / 1.3, 3.2 / 1.2; 12" 2.1 / 2.1, 1.7 / 1.1, 2.3 / 1.1; 14" 1.9 / 2.0, 1.4 / 1.4, 1.7 / 2.4.
+  Resonance (rings outlasting the drum) left OFF for toms - the user's 7 Nov choice. Sent Toms_Real_vs_Model.wav
+  (each tom 10 -> 14, soft -> hard: unseen take 3 then model) and Toms_Model_Fills.wav (two fills).
