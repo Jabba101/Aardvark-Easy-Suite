@@ -31,7 +31,7 @@ jobs:
           "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG" "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG"
       - name: Build the kit and the test host
         shell: bash
-        run: cmake --build build --target AardvarkKit_VST3 PluginLoadTest --parallel 2>&1 | grep -E "error|warning C4700|FAILED|Linking" | head -60
+        run: cmake --build build --target AardvarkKit_VST3 EasyStrip_VST3 PluginLoadTest --parallel 2>&1 | grep -E "error|warning C4700|FAILED|Linking" | head -60
       - name: Load the kit (under the debugger)
         shell: pwsh
         run: |
@@ -40,7 +40,9 @@ jobs:
           $cdb = Get-ChildItem -Recurse "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64" -Filter cdb.exe | Select-Object -First 1
           Write-Host "host: $($host_exe.FullName)`nkit: $($kit.FullName)`ndebugger: $($cdb.FullName)"
           $sym = (Split-Path $host_exe.FullName) + ";" + (Get-ChildItem -Recurse $kit.FullName -Filter *.pdb | ForEach-Object { $_.DirectoryName } | Select-Object -First 1) + ";" + (Get-ChildItem -Recurse build -Filter "AardvarkKit*.pdb" | ForEach-Object { $_.DirectoryName } | Select-Object -Unique) -join ";"
-          foreach ($args2 in @("44100 512", "48000 1024", "44100 64")) {
+          $strip = Get-ChildItem -Recurse build -Directory -Filter "Easy Strip.vst3" | Select-Object -First 1
+          Write-Host "strip: $($strip.FullName)"
+          foreach ($args2 in @("44100 512", "48000 1024 1024", "44100 512 512", "44100 512 256", "44100 512 128", "44100 512 1024 STRIP")) {
             Write-Host "===== run: $args2"
-            & $cdb.FullName -g -G -y $sym -c ".lines -e; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" av; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" eh; g; q" $host_exe.FullName $kit.FullName $args2.Split(" ") 2>&1 | Select-String -NotMatch "^ModLoad|Symbol search path|^\*\*\*|^Executable search|^CommandLine" | Select-Object -Last 120
+            & $cdb.FullName -g -G -y $sym -c ".lines -e; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" av; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" eh; g; q" $host_exe.FullName $kit.FullName ($args2.Replace("STRIP", "`"$($strip.FullName)`"")).Split(" ") 2>&1 | Select-String -NotMatch "^ModLoad|Symbol search path|^\*\*\*|^Executable search|^CommandLine" | Select-Object -Last 120
           }
