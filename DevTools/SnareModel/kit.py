@@ -43,7 +43,7 @@ def _norm(key, sig_full):
     if key not in _ref: _ref[key] = np.abs(sig_full).max() + 1e-12
     return 10 ** (LEVEL[key] / 20) / _ref[key]
 
-def render(events, length, seed=1):
+def render(events, length, seed=1, stick_db=0.0):
     n = int(length * SR); L = np.zeros(n); R = np.zeros(n)
     def put(sig, t, key):
         pan = PAN[key]; gl, gr = np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)
@@ -78,6 +78,6 @@ def render(events, length, seed=1):
             ref_fit = {'ride': 'RideMTip', 'china': 'China20'}.get(cym, CYMBALS[cym][1] if cym in CYMBALS else None)
             ref_fit = ref_fit or [f for c, f in CYMBALS.values() if c == cym][0]
             _norm(cym, cymbal.render(ref_fit, 0.9, seed=1, length=0.3))
-        t0 = cev[0][0]; sig = cymbal.play([(t - t0, f, v) for t, f, v in cev], length - t0, seed=seed * 11 + len(cym))
+        t0 = cev[0][0]; sig = cymbal.play([(t - t0, f, v) for t, f, v in cev], length - t0, seed=seed * 11 + len(cym), stick_db=stick_db if cym == 'ride' else 0.0)
         put(sig * _norm(cym, None), t0, cym)
     return np.stack([L, R], 1)

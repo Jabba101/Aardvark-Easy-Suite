@@ -1,6 +1,7 @@
 import sys, numpy as np, soundfile as sf
 sys.path.insert(0,'/home/claude/easy-comp/DevTools/SnareModel'); sys.path.insert(0,'/home/claude/snare/tools')
 import kit
+STICK=float(sys.argv[1]) if len(sys.argv)>1 else 0.0
 SR=48000; b=60/100; s16=b/4; rng=np.random.default_rng(12); ev=[]
 def at(bar,six): return (bar*16+six)*s16
 def hv(x): return x*rng.uniform(.95,1.04)
@@ -33,5 +34,5 @@ for bar in range(4,8):
         for six,inst in [(8,'snare'),(9,'snare'),(10,'tom12'),(11,'tom12'),(12,'tom14'),(13,'tom14'),(14,'snare'),(15,'snare')]: ev.append((at(7,six),inst,hv(0.9)))
 # the ending: crash + China + kick, left to ring
 ev+= [(at(8,0),'crash20',1.0),(at(8,0),'china',0.95),(at(8,0),'kick',1.0)]
-y=kit.render(ev, at(8,0)+5.0, seed=3); y*=10**(-1/20)/np.abs(y).max()
+y=kit.render(ev, at(8,0)+5.0, seed=3, stick_db=STICK); y*=10**(-1/20)/np.abs(y).max()
 sf.write('/home/claude/Kit_Demo.wav',y,SR,subtype='PCM_24'); print('ok %.1f s'%(len(y)/SR))

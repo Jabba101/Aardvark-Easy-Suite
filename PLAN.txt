@@ -1360,3 +1360,6 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   level x rel_db * 1.2 (accents tick harder); fit_tick sets its gain so the burst matches the takes. Bow and bell now
   match exactly; strike peak within 0.4 dB; scores tip 0.8, bell 0.6. Tails untouched. Sent Ride_Accents.wav and
   Kit_Demo_v2.wav. (Approved ride fits in fit/approved/ not yet updated - waiting for the user's ears.)
+- USER: tick "better... a good jazzy vibe but we need something stronger for rock". STICK control (stick_db) on
+  cymbal.render / play / kit.render (ride only): 0 dB = as recorded (the user's jazz touch). Sent Ride_Accents and
+  Kit_Demo at Stick +3 dB and +6 dB to choose by ear.
