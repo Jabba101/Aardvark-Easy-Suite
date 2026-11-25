@@ -1414,3 +1414,7 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - SPEED TEST on GitHub's Windows computer (MSVC build, the exe the user gets): 6% of one core (drums 3, overheads 2,
   cymbals 1); 0 of 937 blocks over budget, 99.9% within 17%. Artifact Kit-Speed-Test-Windows-2026-11-25-0607 (run
   45558193527). Waiting for the user's own number on the i7-2600K (expect a few times that, still comfortable).
+- USER'S i7-2600K RESULT (25 Nov): brutal passage 26% of one core (drums 11, overheads 12, cymbals 3); worst block 69%,
+  0 of 1875 over budget, 99.9% within 53%. Fits. ~4x GitHub's runner. Overheads are the biggest part: plan to make
+  them cheaper in the plugin (non-uniform partitioned convolution - long tail in big blocks; and/or a shorter tail),
+  and they can be switched off. Real grooves are far lighter than the brutal passage (40 strokes at once).
