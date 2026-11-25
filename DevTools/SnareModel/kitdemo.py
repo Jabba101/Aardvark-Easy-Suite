@@ -34,5 +34,6 @@ for bar in range(4,8):
         for six,inst in [(8,'snare'),(9,'snare'),(10,'tom12'),(11,'tom12'),(12,'tom14'),(13,'tom14'),(14,'snare'),(15,'snare')]: ev.append((at(7,six),inst,hv(0.9)))
 # the ending: crash + China + kick, left to ring
 ev+= [(at(8,0),'crash20',1.0),(at(8,0),'china',0.95),(at(8,0),'kick',1.0)]
-y=kit.render(ev, at(8,0)+5.0, seed=3, stick_db=STICK); y*=10**(-1/20)/np.abs(y).max()
+OH=sys.argv[2] if len(sys.argv)>2 else 'none'
+y=kit.render(ev, at(8,0)+5.0, seed=3, stick_db=STICK, oh_db=None if OH=='none' else 0.0, close=(OH!='only')); y*=10**(-1/20)/np.abs(y).max()
 sf.write('/home/claude/Kit_Demo.wav',y,SR,subtype='PCM_24'); print('ok %.1f s'%(len(y)/SR))

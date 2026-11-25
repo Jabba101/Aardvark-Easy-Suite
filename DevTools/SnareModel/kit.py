@@ -8,7 +8,7 @@ cymbal, every stroke on it feeding them). Balance and panning are rough listenin
 import sys, os, json, numpy as np
 sys.path.insert(0, '/home/claude/snare/tools')
 os.environ.setdefault('DRUM', 'Tom10'); os.environ.setdefault('FITNAME', 'Tom10_24')
-import snare, drumplay as P, hat, cymbal
+import snare, drumplay as P, hat, cymbal, ohmodel
 
 SR = 48000
 FIT = '/home/claude/snare/fit/%s.json'
@@ -43,7 +43,11 @@ def _norm(key, sig_full):
     if key not in _ref: _ref[key] = np.abs(sig_full).max() + 1e-12
     return 10 ** (LEVEL[key] / 20) / _ref[key]
 
-def render(events, length, seed=1, stick_db=0.0):
+OHDRUM = {'kick': 'kick', 'kick_felt': 'kick_felt', 'snare': 'snare', 'tom10': 'tom10', 'tom12': 'tom12', 'tom14': 'tom14'}
+
+def render(events, length, seed=1, stick_db=0.0, oh_db=None, close=True):
+    """oh_db: the drums' OVERHEADS level vs as recorded (None = no overheads); close=False leaves the close mics out
+    (overheads only). Cymbals are overhead sounds already (modelled from the overheads) and always play."""
     n = int(length * SR); L = np.zeros(n); R = np.zeros(n)
     def put(sig, t, key):
         pan = PAN[key]; gl, gr = np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)
@@ -56,8 +60,13 @@ def render(events, length, seed=1, stick_db=0.0):
         fit = _drum(inst)
         if inst not in _ref:
             full = P.stroke(snare, _lay[fit], 1.0, seed=1, length=0.6)[0]; _norm(inst, full)
-        sig = P.stroke(snare, _lay[fit], v, seed=seed * 7000 + k, length=1.6 if inst.startswith(('tom', 'kick')) else 1.0, var=VAR.get(fit))[0]
-        put(sig * _norm(inst, None), t, inst)
+        sig, nm = P.stroke(snare, _lay[fit], v, seed=seed * 7000 + k, length=1.6 if inst.startswith(('tom', 'kick')) else 1.0, var=VAR.get(fit))
+        if close: put(sig * _norm(inst, None), t, inst)
+        if oh_db is not None:
+            lay = _lay[fit]; want = lay[-1][1] + 40 * np.log10(max(v, 1e-3)); pk = dict(lay)[nm]
+            oh = ohmodel.overheads(OHDRUM[inst], '' if inst == 'kick' else nm, sig, 10 ** ((want - pk) / 20), seed=seed * 13 + k)
+            oh *= _norm(inst, None) * 10 ** (oh_db / 20); i = int(t * SR); m_ = min(len(oh), n - i)
+            if m_ > 0: L[i:i + m_] += oh[:m_, 0]; R[i:i + m_] += oh[:m_, 1]
     # hats: an open hat rings until the next closed / pedal hat chokes it (25 ms)
     hev = [(t, inst, v) for t, inst, v in events if inst in HATS]
     if hev and 'hats' not in _ref: _norm('hats', hat.render('HatEdge', 0.9, seed=1, length=0.3))

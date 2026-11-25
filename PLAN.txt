@@ -1367,3 +1367,13 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   "Beyond that should maybe be a different sound, e.g. a nylon tip stick for a more cutting strike" -> later idea: a
   STICK TYPE (wood / nylon tip) with its own tick colour and shape - no nylon recordings, so it would be designed
   (brighter, glassier, sharper), not measured. Approved ride fits (with the stick tick) updated in fit/approved/.
+- OVERHEADS for the drums (25 Nov). Close and overhead files are the same hits (similar 0.4-0.9; the export looks
+  time-aligned). ohresp.py: per drum, the close -> overhead response as a stereo impulse response (Wiener
+  deconvolution, takes 1-5 of every strength pooled; 0.6 s, 5 ms before t=0) - carries delay, tone, room and L/R
+  placement. Alone it missed by 4.6-8.7 dB on unseen take 6: the wires' / kit's sizzle above ~3 kHz reaches the
+  overheads as noise that doesn't line up with the close mic. ohwash.py: that residual (real OH minus close through
+  the response) per drum and strength, L and R, as hat.py measured noise. Both together on unseen takes (from the
+  REAL close mic): snare 1.9, side stick 2.1, kick 1.4, felt kick 2.6, toms 1.9 / 2.8 / 2.9 dB. From the MODELLED close
+  mic: snare 2.1-2.2, kick 2.3, felt 3.0, 12" tom 1.4 dB. ohmodel.overheads(drum, layer, close, gain); kit.render(oh_db=,
+  close=) adds an overheads bus (stereo as recorded; same scaling as the close mic). fit24/oh/ holds the responses
+  and noise fits. Sent Kit_Demo_Close+Overheads.wav and Kit_Demo_Overheads_Only.wav (STICK +6).
