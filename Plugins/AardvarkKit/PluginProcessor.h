@@ -4,10 +4,13 @@
 // choked by the closed / pedal hat.
 // 0.2 MIXER: a channel per drum and cymbal (volume, pan, mute, solo), summed into group buses (kick, snare, toms,
 // cymbals - each with a volume and mute), then the master. The group buses are where each group's Easy Strip goes later.
+// 0.3 OVERHEADS: the drums heard by the overhead pair (each drum's measured response + noise layer), their own group
+// with volume, mute, solo and width. They come out 7.7 ms late (the response starts before the close sound arrives,
+// and the convolution works in blocks), so everything else is delayed to match and the host is told (latency).
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
-#include "Kit/CymEngine.h"
+#include "Kit/OhEngine.h"
 
 class AardvarkKitProcessor : public juce::AudioProcessor {
 public:
@@ -32,7 +35,7 @@ public:
 
     juce::AudioProcessorValueTreeState params;
 
-    enum Group { GKick, GSnare, GToms, GCymbals, NUM_GROUPS };
+    enum Group { GKick, GSnare, GToms, GCymbals, GOverheads, NUM_GROUPS };
     struct ChannelDef { const char* id; const char* label; Group group; float levelDb, pan; };   // levelDb: a full stroke's peak at 0 dB
     static const std::vector<ChannelDef>& channelDefs();
     static const char* groupId(int g);
@@ -40,16 +43,18 @@ public:
 
 private:
     static constexpr int VOICES = 12;                          // strokes per drum that can ring at once
-    struct DrumSlot { const kit::Drum* drum = nullptr; std::array<kit::DrumVoice, VOICES> v; float gain = 1; int ch = 0, next = 0; };
+    struct DrumSlot { const kit::Drum* drum = nullptr; std::array<kit::DrumVoice, VOICES> v; float gain = 1; int ch = 0, next = 0; kit::OhDrum* oh = nullptr; std::string name; };
     struct CymSlot { kit::Cymbal* cym = nullptr; float gain = 1; int ch = 0; };
     struct Channel {
         std::atomic<float>* vol = nullptr; std::atomic<float>* pan = nullptr; std::atomic<float>* mute = nullptr; std::atomic<float>* solo = nullptr;
         float gl = 0, gr = 0, tl = 0, tr = 0;                  // gains now / at the block's end (ramped: no zipper noise)
         int group = 0;
     };
-    struct GroupBus { std::atomic<float>* vol = nullptr; std::atomic<float>* mute = nullptr; float g = 0, t = 0; std::vector<float> L, R; };
+    struct GroupBus { std::atomic<float>* vol = nullptr; std::atomic<float>* mute = nullptr; float g = 0, t = 0; std::vector<float> L, R, dL, dR; int dPos = 0; };   // dL/dR: the delay line (see 0.3)
 
-    kit::Kit kit; kit::Cymbals cymbals;
+    kit::Kit kit; kit::Cymbals cymbals; kit::Overheads oh;
+    std::vector<float> ohL, ohR, ohNoise;                               // (the overheads' convolution, already late by the latency)
+    std::atomic<float>* pOhSolo = nullptr; std::atomic<float>* pOhWidth = nullptr; float ohWidth = 1;
     std::map<std::string, DrumSlot> drums; std::map<std::string, CymSlot> cyms;
     std::vector<Channel> channels; std::array<GroupBus, NUM_GROUPS> groups;
     std::mt19937 rng{2026};
@@ -57,11 +62,14 @@ private:
     juce::LagrangeInterpolator interpL, interpR; double hostRate = 48000, fracCarry = 0; int blockLen = 1;
     std::atomic<float>* pVolume = nullptr; std::atomic<float>* pStick = nullptr; std::atomic<float>* pVary = nullptr;
     float masterG = 0;
+    int64_t engineTime = 0; int curPos = 0;                    // (engine samples since start; the block offset being played)
+    kit::DrumVoice scratch; std::vector<float> x0;             // (a new stroke's start, worked out ahead for the overheads)
 
     void noteOn(int note, float velocity);
     void renderEngine(int from, int to);                       // engine samples [from, to) into the group buses
     void updateTargets();
     void mixInto(int ch, const float* src, int from, int n);
+    void delayBus(GroupBus& g, int m);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AardvarkKitProcessor)
 };

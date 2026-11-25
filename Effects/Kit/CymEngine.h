@@ -20,7 +20,11 @@ inline void fftInPlace(std::vector<std::complex<double>>& a, bool inverse) {    
     if (inverse) for (auto& x : a) x /= double(n);
 }
 
-struct WashBand { float lo = 0, hi = 0; std::vector<double> sos; float slope[4] = {0, 0, 0, 0}; std::vector<float> env, table, start; };
+struct WashBand {
+    float lo = 0, hi = 0; std::vector<double> sos; float slope[4] = {0, 0, 0, 0}; std::vector<float> env, table, start;
+    const std::vector<float>* shared = nullptr;           // (another band's noise table, read in place of its own: the overheads' noise layers share theirs)
+    const std::vector<float>& tab() const { return shared ? *shared : table; }
+};
 
 struct NoteDef { float f = 0, wander = 0; float slope[4] = {0, 0, 0, 0}; std::vector<std::vector<float>> envs; bool swell = false; int osc = -1; };
 
@@ -40,13 +44,38 @@ inline float envAt(const std::vector<float>& e, float pos) {             // line
     float a = pos - float(i); return e[i] * (1 - a) + e[i + 1] * a;
 }
 
+// a fit's noise tables: noise in the fine colour (random phases, 4096-point blocks, power-complementary crossfade)
+// -> each band's filter; 'seconds' long, each normalised to unit power
+inline std::vector<std::vector<float>> makeWashTables(const std::vector<float>& colour, const std::vector<const std::vector<double>*>& sos, double seconds, std::mt19937& rng) {
+    const int NF = 4096, hop = NF / 2, n = int(seconds * SR);
+    std::uniform_real_distribution<double> ur(0.0, 1.0);
+    std::vector<double> noise(size_t(n + 3 * NF), 0.0);
+    std::vector<double> win(NF); for (int i = 0; i < NF; ++i) win[i] = std::sqrt(0.5 - 0.5 * std::cos(2 * 3.14159265358979 * i / NF));
+    for (size_t i0 = 0; i0 + NF <= noise.size(); i0 += hop) {
+        std::vector<std::complex<double>> sp(NF);
+        for (int k = 0; k <= NF / 2; ++k) { double ph = 2 * 3.14159265358979 * ur(rng); sp[k] = std::polar(double(colour[k]), ph); if (k > 0 && k < NF / 2) sp[NF - k] = std::conj(sp[k]); }
+        sp[0] = sp[0].real(); sp[NF / 2] = sp[NF / 2].real();
+        fftInPlace(sp, true);
+        for (int i = 0; i < NF; ++i) noise[i0 + i] += sp[i].real() * win[i];
+    }
+    std::vector<std::vector<float>> out;
+    for (auto* so : sos) {
+        Biquads bq; bq.set(*so); std::vector<float> z(noise.size());
+        for (size_t i = 0; i < noise.size(); ++i) z[i] = bq.run(float(noise[i]));
+        out.emplace_back(z.begin() + NF, z.begin() + NF + n);            // (past the filter's start-up)
+        double ss = 0; for (float x : out.back()) ss += double(x) * x; float g = float(1.0 / (std::sqrt(ss / n) + 1e-12));
+        for (auto& x : out.back()) x *= g;
+    }
+    return out;
+}
+
 struct Cymbal {
     std::string name; std::vector<CymFit> fits;
     // the shared notes (merged across this cymbal's fits within 4 Hz)
     struct Osc { float f = 0, wander = 0; double re = 1, im = 0; float wz1 = 0, wz2 = 0, wscale = 0, amp = 0; };
     std::vector<Osc> osc;
     struct NoteRef { int osc; const NoteDef* def; const std::vector<float>* env; float u; float jit; };
-    struct Stroke { const CymFit* fit; int64_t start; float relDb; float stickDb; int64_t chokeAt = -1; bool open = false; std::vector<NoteRef> notes; std::vector<size_t> pos; bool done = false; };
+    struct Stroke { const CymFit* fit; int64_t start; float relDb; float stickDb; float washGain = 1; int64_t chokeAt = -1; bool open = false; std::vector<NoteRef> notes; std::vector<size_t> pos; bool done = false; };
     std::vector<Stroke> strokes;
     int64_t now = 0;                                      // samples since the start
     std::vector<float> washAmp;                           // per fit x band: the amplitude at the last block's end
@@ -54,27 +83,14 @@ struct Cymbal {
     std::mt19937 rng{7};
     bool muteWash = false, muteNotes = false, muteStick = false;   // (for the checker: one part at a time)
 
-    void prepare(uint32_t seed) {
+    void prepare(uint32_t seed, bool tables = true) {   // tables = false: the bands' 'shared' tables are set by the caller
         rng.seed(seed);
-        // the noise tables: the fine colour (random phases, 4096-point blocks, power-complementary crossfade) -> each band's filter
-        const int NF = 4096, hop = NF / 2, n = 2 * SR;
         std::uniform_real_distribution<double> ur(0.0, 1.0);
         for (auto& F : fits) {
-            std::vector<double> noise(size_t(n + 3 * NF), 0.0);
-            std::vector<double> win(NF); for (int i = 0; i < NF; ++i) win[i] = std::sqrt(0.5 - 0.5 * std::cos(2 * 3.14159265358979 * i / NF));
-            for (size_t i0 = 0; i0 + NF <= noise.size(); i0 += hop) {
-                std::vector<std::complex<double>> sp(NF);
-                for (int k = 0; k <= NF / 2; ++k) { double ph = 2 * 3.14159265358979 * ur(rng); sp[k] = std::polar(double(F.colour[k]), ph); if (k > 0 && k < NF / 2) sp[NF - k] = std::conj(sp[k]); }
-                sp[0] = sp[0].real(); sp[NF / 2] = sp[NF / 2].real();
-                fftInPlace(sp, true);
-                for (int i = 0; i < NF; ++i) noise[i0 + i] += sp[i].real() * win[i];
-            }
-            for (auto& b : F.bands) {
-                Biquads bq; bq.set(b.sos); std::vector<float> z(noise.size());
-                for (size_t i = 0; i < noise.size(); ++i) z[i] = bq.run(float(noise[i]));
-                b.table.assign(z.begin() + NF, z.begin() + NF + n);            // (past the filter's start-up)
-                double ss = 0; for (float x : b.table) ss += double(x) * x; float g = float(1.0 / (std::sqrt(ss / n) + 1e-12));
-                for (auto& x : b.table) x *= g;
+            if (tables) {
+                std::vector<const std::vector<double>*> sos; for (auto& b : F.bands) sos.push_back(&b.sos);
+                auto t = makeWashTables(F.colour, sos, 2.0, rng);
+                for (size_t k = 0; k < F.bands.size(); ++k) F.bands[k].table = std::move(t[k]);
             }
             for (auto& nd : F.notes) {
                 int found = -1; for (size_t i = 0; i < osc.size(); ++i) if (std::fabs(osc[i].f - nd.f) < 4.f) { found = int(i); break; }
@@ -97,9 +113,10 @@ struct Cymbal {
     const CymFit* fit(const std::string& n) const { for (auto& F : fits) if (F.name == n) return &F; return nullptr; }
 
     // a stroke now (velocity 0-1). open: an open hat (choked by the next closed one). stickDb: the STICK control.
-    void hit(const CymFit* F, float velocity, float stickDb = 0.f, bool open = false, bool chokesOpen = false) {
+    // gainDb: a flat level change on top (the overheads' noise layer follows its drum stroke's level)
+    void hit(const CymFit* F, float velocity, float stickDb = 0.f, bool open = false, bool chokesOpen = false, float gainDb = 0.f) {
         if (chokesOpen) for (auto& s : strokes) if (s.open && s.chokeAt < 0) s.chokeAt = now;
-        Stroke s; s.fit = F; s.start = now; s.relDb = 30.f * std::log10(std::max(velocity, 1e-3f) / 0.8f); s.stickDb = stickDb; s.open = open;
+        Stroke s; s.fit = F; s.start = now; s.washGain = std::pow(10.f, gainDb / 10.f); s.relDb = 30.f * std::log10(std::max(velocity, 1e-3f) / 0.8f); s.stickDb = stickDb; s.open = open;
         std::uniform_int_distribution<size_t> pos(0, 2 * SR - 1); for (size_t b = 0; b < F->bands.size(); ++b) s.pos.push_back(pos(rng));
         std::normal_distribution<float> nd(0.f, 1.f); std::uniform_real_distribution<float> ur(std::log(0.7f), std::log(1.4f));
         for (auto& nd_ : F->notes) {
@@ -129,17 +146,17 @@ struct Cymbal {
                         if (tt < 0.0008f) { float a = std::sin(1.5707963f * tt / 0.0008f); e *= a * a * a * a; }
                         if (!F.bands[b].start.empty() && tt < 0.06f) e *= envAt(F.bands[b].start, tt * 1000.f - 0.5f);   // (the band filter coming up from rest)
                         if (st.chokeAt >= 0) { float c = 1.f - float(t1 - st.chokeAt) / (0.025f * SR); c = std::max(c, 0.f); e *= c * c; }
-                        pw += e;
+                        pw += e * st.washGain;
                     }
                     float a1 = float(std::sqrt(pw)), a0 = washAmp[wi], da = (a1 - a0) / B; float a = a0;
                     if ((a0 > 0 || a1 > 0) && !muteWash) {
                         // (one noise stream per band: the sum of the strokes' independent noises is noise with their powers added)
-                        auto& tab = F.bands[b].table; size_t p = p0;
+                        auto& tab = F.bands[b].tab(); size_t p = p0 % tab.size();
                         for (int i = 0; i < B; ++i) { a += da; out[s0 + i] += a * tab[p]; if (++p >= tab.size()) p = 0; }
                     }
                     washAmp[wi] = a1;
                 }
-                fp = (p0 + size_t(B)) % (2 * size_t(SR));
+                if (!F.bands.empty()) fp = (p0 + size_t(B)) % F.bands[0].tab().size();
             }
             // --- the notes: each oscillator's amplitude from every stroke that feeds it (powers added)
             std::vector<double>& pw = pwBuf; std::fill(pw.begin(), pw.end(), 0.0);
@@ -183,7 +200,7 @@ struct Cymbal {
     }
     std::vector<std::vector<size_t>> bandPosTab;
     size_t& bandPos(const CymFit& F, size_t b) {
-        if (bandPosTab.empty()) { bandPosTab.resize(fits.size()); for (size_t i = 0; i < fits.size(); ++i) { bandPosTab[i].resize(fits[i].bands.size()); for (auto& x : bandPosTab[i]) x = rng() % (2 * SR); } }
+        if (bandPosTab.empty()) { bandPosTab.resize(fits.size()); for (size_t i = 0; i < fits.size(); ++i) { bandPosTab[i].resize(fits[i].bands.size()); for (auto& x : bandPosTab[i]) x = rng() % std::max<size_t>(1, fits[i].bands.empty() ? 1 : fits[i].bands[0].tab().size()); } }
         return bandPosTab[size_t(&F - fits.data())][b];
     }
 };
@@ -191,7 +208,7 @@ struct Cymbal {
 struct Cymbals {
     std::map<std::string, Cymbal> all;
     bool load(const std::string& path) { std::ifstream in(path); if (!in) return false; return load(in); }
-    bool load(std::istream& in) {
+    bool load(std::istream& in, bool tables = true, std::vector<std::string>* other = nullptr) {   // other: lines this reader doesn't know (the overheads' IR lines)
         std::string line; Cymbal* c = nullptr; CymFit* F = nullptr; WashBand* B = nullptr; NoteDef* N = nullptr;
         while (std::getline(in, line)) {
             std::istringstream is(line); std::string key; is >> key;
@@ -215,8 +232,9 @@ struct Cymbals {
             else if (key == "jitter") is >> F->jitterDb;
             else if (key == "click") F->click = nums();
             else if (key == "tick") F->tick = nums();
+            else if (other && !key.empty()) other->push_back(line);
         }
-        uint32_t seed = 11; for (auto& kv : all) kv.second.prepare(seed++);
+        uint32_t seed = 11; for (auto& kv : all) kv.second.prepare(seed++, tables);
         return true;
     }
 };

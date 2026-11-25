@@ -475,11 +475,12 @@ add_easy_plugin(AardvarkKit
     INSTRUMENT
     NAME        "Aardvark Kit"
     CODE        Akit
-    VERSION     0.2.0
+    VERSION     0.3.0
     BUNDLE_ID   com.homestudio.aardvarkkit
     CATEGORIES  Instrument Drum
     SOURCES     Effects/Kit/KitEngine.h
                 Effects/Kit/CymEngine.h
+                Effects/Kit/OhEngine.h
                 Plugins/AardvarkKit/PluginProcessor.h
                 Plugins/AardvarkKit/PluginProcessor.cpp)
 
@@ -487,9 +488,11 @@ juce_add_binary_data(KitData
     HEADER_NAME KitData.h
     NAMESPACE   KitData
     SOURCES     Plugins/AardvarkKit/Data/kitdata.txt
-                Plugins/AardvarkKit/Data/cymdata.txt)
+                Plugins/AardvarkKit/Data/cymdata.txt
+                Plugins/AardvarkKit/Data/ohdata.txt
+                Plugins/AardvarkKit/Data/ohir.bin)
 set_target_properties(KitData PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(AardvarkKit PRIVATE KitData)
+target_link_libraries(AardvarkKit PRIVATE KitData pffft)
 if(MSVC)
     target_compile_options(AardvarkKit PRIVATE /arch:AVX)   # (the rings run far faster; any PC since 2011 has AVX)
 endif()

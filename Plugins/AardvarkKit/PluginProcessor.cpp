@@ -22,8 +22,8 @@ const std::vector<AardvarkKitProcessor::ChannelDef> CHANNELS = {
 struct Route { const char* engine; const char* channel; };
 const Route DRUM_ROUTES[] = {{"kick", "kick"}, {"kick_felt", "kick"}, {"snare", "snare"}, {"sidestick", "sidestick"},
                              {"tom10", "tom10"}, {"tom12", "tom12"}, {"tom14", "tom14"}};
-const char* GROUP_IDS[] = {"kick", "snare", "toms", "cymbals"};
-const char* GROUP_LABELS[] = {"Kick", "Snare", "Toms", "Cymbals"};
+const char* GROUP_IDS[] = {"kick", "snare", "toms", "cymbals", "overheads"};
+const char* GROUP_LABELS[] = {"Kick", "Snare", "Toms", "Cymbals", "Overheads"};
 
 int channelIndex(const std::string& id) { for (size_t i = 0; i < CHANNELS.size(); ++i) if (id == CHANNELS[i].id) return int(i); return -1; }
 
@@ -43,6 +43,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
         juce::String id = juce::String("grp_") + GROUP_IDS[g], name = juce::String(GROUP_LABELS[g]) + " group";
         l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_vol", 2}, name + " volume", juce::NormalisableRange<float>(-60.f, 12.f, 0.1f, 2.5f), 0.f, dB));
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_mute", 2}, name + " mute", false));
+        if (g == AardvarkKitProcessor::GOverheads) {
+            l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_solo", 3}, name + " solo", false));
+            l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_width", 3}, name + " width", juce::NormalisableRange<float>(0.f, 150.f, 1.f), 100.f, juce::AudioParameterFloatAttributes().withLabel("%")));
+        }
     }
     for (auto& c : CHANNELS) {
         juce::String id = juce::String("ch_") + c.id, name = c.label;
@@ -75,15 +79,21 @@ AardvarkKitProcessor::AardvarkKitProcessor()
         juce::String id = juce::String("grp_") + GROUP_IDS[g];
         groups[size_t(g)].vol = params.getRawParameterValue(id + "_vol"); groups[size_t(g)].mute = params.getRawParameterValue(id + "_mute");
     }
+    pOhSolo = params.getRawParameterValue("grp_overheads_solo"); pOhWidth = params.getRawParameterValue("grp_overheads_width");
     { std::istringstream in(std::string(KitData::kitdata_txt, size_t(KitData::kitdata_txtSize))); kit.load(in); }
     { std::istringstream in(std::string(KitData::cymdata_txt, size_t(KitData::cymdata_txtSize))); cymbals.load(in); }
+    { std::istringstream in(std::string(KitData::ohdata_txt, size_t(KitData::ohdata_txtSize))); oh.load(in, KitData::ohir_bin, size_t(KitData::ohir_binSize)); }
+    setLatencySamples(oh.latency());
+    if (const char* m = std::getenv("KIT_OH_MUTE")) { std::string ms = m; oh.muteConv = ms.find("conv") != std::string::npos; oh.muteNoise = ms.find("noise") != std::string::npos; }   // (the checker)
     int maxRings = 0; for (auto& kv : kit.drums) for (auto& l : kv.second.layers) maxRings = std::max(maxRings, int(l.f.size()));
     // each instrument scaled so a full stroke peaks at its channel's listening level (as kit.py)
     std::vector<float> tmp(static_cast<size_t>(kit::SR), 0.f);
     for (auto& r : DRUM_ROUTES) {
         auto it = kit.drums.find(r.engine); int ch = channelIndex(r.channel); if (it == kit.drums.end() || ch < 0) continue;
-        DrumSlot& s = drums[r.engine]; s.drum = &it->second; s.ch = ch;
+        DrumSlot& s = drums[r.engine]; s.drum = &it->second; s.ch = ch; s.name = r.engine;
+        { auto o = oh.drums.find(r.engine); if (o != oh.drums.end()) s.oh = o->second.get(); }
         for (auto& v : s.v) v.reserve(maxRings);
+        scratch.reserve(maxRings); x0.assign(1024, 0.f);
         float g = 1; const kit::Layer* L = kit.pick(*s.drum, 1.f, g); kit::DrumVoice probe; probe.reserve(maxRings);
         std::fill(tmp.begin(), tmp.end(), 0.f); probe.start(*L, g, kit::Human{}, rng); probe.render(tmp.data(), int(0.6 * kit::SR));
         float pk = 1e-9f; for (float x : tmp) pk = std::max(pk, std::fabs(x));
@@ -107,8 +117,10 @@ AardvarkKitProcessor::AardvarkKitProcessor()
 void AardvarkKitProcessor::prepareToPlay(double sampleRate, int maxBlock) {
     hostRate = sampleRate; fracCarry = 0; interpL.reset(); interpR.reset();
     size_t m = size_t(std::ceil(maxBlock * kit::SR / sampleRate)) + 64;
-    mono.assign(m, 0.f); outL.assign(m, 0.f); outR.assign(m, 0.f);
-    for (auto& g : groups) { g.L.assign(m, 0.f); g.R.assign(m, 0.f); }
+    mono.assign(m, 0.f); outL.assign(m, 0.f); outR.assign(m, 0.f); ohNoise.assign(m, 0.f);
+    for (auto& g : groups) { g.L.assign(m, 0.f); g.R.assign(m, 0.f); g.dL.assign(size_t(oh.latency()), 0.f); g.dR.assign(size_t(oh.latency()), 0.f); g.dPos = 0; }
+    ohL.assign(m, 0.f); ohR.assign(m, 0.f);
+    setLatencySamples(juce::roundToInt(oh.latency() * sampleRate / kit::SR));
 }
 
 // General MIDI drum notes (remapping comes later)
@@ -122,6 +134,13 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
         int k = -1; for (int i = 0; i < VOICES; ++i) if (!s.v[size_t(i)].active) { k = i; break; }
         if (k < 0) { k = s.next; s.next = (s.next + 1) % VOICES; }
         s.v[size_t(k)].start(*L, g, h, rng);
+        if (s.oh) {
+            oh.hit(s.name, L->name, g);                         // (the overheads' noise layer for this strength)
+            // (this stroke's start, ahead: its overheads begin at its onset, as in the Python model - see OhDrum)
+            scratch = s.v[size_t(k)]; const int pre = std::min(s.oh->pre, int(x0.size()));
+            std::fill(x0.begin(), x0.begin() + pre, 0.f); scratch.render(x0.data(), pre);
+            s.oh->anticipate(x0.data(), engineTime + curPos);
+        }
     };
     auto cym = [&](const char* name, const char* fit, bool open = false, bool chokes = false, bool stick = false) {
         auto it = cyms.find(name); if (it == cyms.end()) return;
@@ -152,13 +171,27 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
 
 // the mixer's settings now -> the gains each channel and group ramps to over this block
 void AardvarkKitProcessor::updateTargets() {
-    bool anySolo = false; for (auto& c : channels) anySolo |= c.solo->load() > 0.5f;
+    const bool ohSolo = pOhSolo->load() > 0.5f;
+    bool anySolo = ohSolo; for (auto& c : channels) anySolo |= c.solo->load() > 0.5f;
     for (auto& c : channels) {
         bool on = c.mute->load() < 0.5f && (!anySolo || c.solo->load() > 0.5f);
         float g = on ? dbGain(c.vol->load()) : 0.f, p = juce::jlimit(-1.f, 1.f, c.pan->load() / 100.f);
         c.tl = g * std::sqrt(2.f) * std::cos((p + 1) * 0.78539816f); c.tr = g * std::sqrt(2.f) * std::sin((p + 1) * 0.78539816f);
     }
     for (auto& g : groups) g.t = g.mute->load() > 0.5f ? 0.f : dbGain(g.vol->load());
+    if (anySolo && !ohSolo) groups[GOverheads].t = 0.f;        // (soloing a drum or cymbal silences the overheads too)
+    ohWidth = pOhWidth->load() / 100.f;
+}
+
+// a group bus through its delay line (everything waits for the overheads: see 0.3)
+void AardvarkKitProcessor::delayBus(GroupBus& g, int m) {
+    const int D = int(g.dL.size()); if (D == 0) return;
+    int p = g.dPos;
+    for (int i = 0; i < m; ++i) {
+        float l = g.dL[size_t(p)], r = g.dR[size_t(p)]; g.dL[size_t(p)] = g.L[size_t(i)]; g.dR[size_t(p)] = g.R[size_t(i)];
+        g.L[size_t(i)] = l; g.R[size_t(i)] = r; if (++p == D) p = 0;
+    }
+    g.dPos = p;
 }
 
 void AardvarkKitProcessor::mixInto(int ch, const float* src, int from, int n) {
@@ -175,9 +208,21 @@ void AardvarkKitProcessor::mixInto(int ch, const float* src, int from, int n) {
 void AardvarkKitProcessor::renderEngine(int from, int to) {
     const int n = to - from; if (n <= 0) return;
     for (auto& kv : drums) {
-        DrumSlot& s = kv.second; bool any = false; for (auto& v : s.v) any |= v.active; if (!any) continue;
+        DrumSlot& s = kv.second; bool any = false; for (auto& v : s.v) any |= v.active;
         std::fill(mono.begin(), mono.begin() + n, 0.f);
-        for (auto& v : s.v) v.render(mono.data(), n);
+        if (any) for (auto& v : s.v) v.render(mono.data(), n);
+        if (s.oh) {
+            const float cg = oh.muteConv ? 0.f : s.gain;
+            s.oh->conv.process(mono.data(), ohL.data() + from, ohR.data() + from, n, cg);   // (the close sound as the overheads hear it)
+            s.oh->applyCorrections(engineTime + from, ohL.data() + from, ohR.data() + from, n, cg);
+            for (int side = 0; side < 2; ++side) if (auto* c = s.oh->noise[side]) {
+                if (c->strokes.empty() && std::all_of(c->washAmp.begin(), c->washAmp.end(), [](float a) { return a <= 0; })) { c->now += n; continue; }
+                std::fill(ohNoise.begin(), ohNoise.begin() + n, 0.f); c->render(ohNoise.data(), n);
+                float* dst = (side ? groups[GOverheads].R : groups[GOverheads].L).data() + from;
+                for (int i = 0; i < n; ++i) dst[i] += ohNoise[size_t(i)] * s.gain;
+            }
+        }
+        if (!any) continue;
         for (int i = 0; i < n; ++i) mono[size_t(i)] *= s.gain;
         mixInto(s.ch, mono.data(), from, n);
     }
@@ -198,16 +243,28 @@ void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     double want = n * ratio + fracCarry; int m = int(std::floor(want)); fracCarry = want - m;
     m = std::min(m, int(outL.size()) - 8); blockLen = std::max(1, m);
     for (auto& g : groups) { std::fill(g.L.begin(), g.L.begin() + m, 0.f); std::fill(g.R.begin(), g.R.begin() + m, 0.f); }
+    std::fill(ohL.begin(), ohL.begin() + m, 0.f); std::fill(ohR.begin(), ohR.begin() + m, 0.f);
     updateTargets();
     int pos = 0;
     for (const auto meta : midi) {
         const auto msg = meta.getMessage();
         int at = std::min(m, int(std::lround(meta.samplePosition * ratio)));
         if (at > pos) { renderEngine(pos, at); pos = at; }
+        curPos = pos;
         if (msg.isNoteOn()) noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
     }
     renderEngine(pos, m);
+    engineTime += m;
     for (auto& c : channels) { c.gl = c.tl; c.gr = c.tr; }
+    // everything waits for the overheads' convolution; then the overheads bus gets it, and its width (mid / side)
+    for (auto& g : groups) delayBus(g, m);
+    {
+        GroupBus& O = groups[GOverheads];
+        for (int i = 0; i < m; ++i) {
+            float l = O.L[size_t(i)] + ohL[size_t(i)], r = O.R[size_t(i)] + ohR[size_t(i)], mid = 0.5f * (l + r), side = 0.5f * (l - r) * ohWidth;
+            O.L[size_t(i)] = mid + side; O.R[size_t(i)] = mid - side;
+        }
+    }
     // group buses (each group's Easy Strip goes here later) -> the master
     std::fill(outL.begin(), outL.begin() + m, 0.f); std::fill(outR.begin(), outR.begin() + m, 0.f);
     const float masterT = dbGain(pVolume->load()), inv = 1.f / float(blockLen);

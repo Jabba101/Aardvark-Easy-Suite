@@ -34,31 +34,34 @@ def wash_lines(w):
         L.append('start ' + fl(curve))
     return L
 
-out = []
-for inst, fits in CYM:
-    out.append('CYMBAL %s' % inst)
-    for name in fits:
-        p = json.load(open(F % name)); out.append('FIT %s' % name)
-        if 'wash' in p and isinstance(p['wash'], str):          # (a cymbal: notes + its wash)
-            out += wash_lines(json.load(open(F % p['wash'])))
-            # (the notes' strength response: the cymbal fit's own per-band slopes, looked up by the note's band)
-            edges = p['edges']; slT = p['slopeT']
-            for n in p['notes']:
-                b = int(np.clip(np.searchsorted(edges, n['f']) - 1, 0, len(edges) - 2))
-                out.append('note %.6g %.6g ' % (n['f'], n.get('wander', 0.0)) + fl(slT[b]) + ' ' + fl(n['env'], '%.4g'))
-            for n in p.get('swells', []):
-                b = int(np.clip(np.searchsorted(edges, n['f']) - 1, 0, len(edges) - 2))
-                out.append('swell %.6g %.6g %d ' % (n['f'], n.get('wander', 0.0), len(n['envs'])) + fl(slT[b]))
-                for e in n['envs']: out.append('swellenv ' + fl(e, '%.4g'))
-            out.append('jitter %.6g' % p.get('noteJitterDb', 0.0))
-            if 'click' in p: out.append('click ' + fl(np.array(p['click']) * p.get('clickGain', 1.0)))
-            if p.get('tick'):
-                t = p['tick']; k = int(t['ms'] / 1000 * SR); r = np.random.default_rng(t.get('seed', 777))
-                z = sosfiltfilt(butter(4, [t['lo'], t['hi']], 'band', fs=SR, output='sos'), np.pad(r.standard_normal(k), (k, k)))[k:2 * k + k]
-                z = z * np.hanning(len(z)); z /= np.sqrt(np.mean(z ** 2)) + 1e-12
-                out.append('tick ' + fl(z * t['gain']))
-        else:                                                    # (a hat stroke: wash only)
-            out += wash_lines(p)
-    print(inst, fits, flush=True)
-path = '/home/claude/easy-comp/Plugins/AardvarkKit/Data/cymdata.txt'
-open(path, 'w').write('\n'.join(out) + '\n'); print('cymdata.txt: %.1f MB' % (os.path.getsize(path) / 1e6))
+def main():
+  out = []
+  for inst, fits in CYM:
+      out.append('CYMBAL %s' % inst)
+      for name in fits:
+          p = json.load(open(F % name)); out.append('FIT %s' % name)
+          if 'wash' in p and isinstance(p['wash'], str):          # (a cymbal: notes + its wash)
+              out += wash_lines(json.load(open(F % p['wash'])))
+              # (the notes' strength response: the cymbal fit's own per-band slopes, looked up by the note's band)
+              edges = p['edges']; slT = p['slopeT']
+              for n in p['notes']:
+                  b = int(np.clip(np.searchsorted(edges, n['f']) - 1, 0, len(edges) - 2))
+                  out.append('note %.6g %.6g ' % (n['f'], n.get('wander', 0.0)) + fl(slT[b]) + ' ' + fl(n['env'], '%.4g'))
+              for n in p.get('swells', []):
+                  b = int(np.clip(np.searchsorted(edges, n['f']) - 1, 0, len(edges) - 2))
+                  out.append('swell %.6g %.6g %d ' % (n['f'], n.get('wander', 0.0), len(n['envs'])) + fl(slT[b]))
+                  for e in n['envs']: out.append('swellenv ' + fl(e, '%.4g'))
+              out.append('jitter %.6g' % p.get('noteJitterDb', 0.0))
+              if 'click' in p: out.append('click ' + fl(np.array(p['click']) * p.get('clickGain', 1.0)))
+              if p.get('tick'):
+                  t = p['tick']; k = int(t['ms'] / 1000 * SR); r = np.random.default_rng(t.get('seed', 777))
+                  z = sosfiltfilt(butter(4, [t['lo'], t['hi']], 'band', fs=SR, output='sos'), np.pad(r.standard_normal(k), (k, k)))[k:2 * k + k]
+                  z = z * np.hanning(len(z)); z /= np.sqrt(np.mean(z ** 2)) + 1e-12
+                  out.append('tick ' + fl(z * t['gain']))
+          else:                                                    # (a hat stroke: wash only)
+              out += wash_lines(p)
+      print(inst, fits, flush=True)
+  path = '/home/claude/easy-comp/Plugins/AardvarkKit/Data/cymdata.txt'
+  open(path, 'w').write('\n'.join(out) + '\n'); print('cymdata.txt: %.1f MB' % (os.path.getsize(path) / 1e6))
+
+if __name__ == '__main__': main()

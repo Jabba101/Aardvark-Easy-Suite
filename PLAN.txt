@@ -1464,3 +1464,26 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   the overheads engine.
 - All gains ramp across each block (no zipper noise or clicks). Muting keeps the engine running so tails carry on.
 - Checked with the test host: default level exactly as 0.1; solo, mutes, group volume and hard pan all behave.
+
+== 25 Nov 2026: user tested 0.2 (mixer) - "all working great" ==
+
+== 0.3.0 OVERHEADS ==
+- Effects/Kit/OhEngine.h: per drum (kick, felt kick, snare, side stick, toms) the measured close -> overhead stereo
+  response (uniform partitioned PFFFT convolution, 128-sample blocks, skips work once a drum has been silent longer
+  than the response) + the overheads' noise layer per strength and side (the cymbal engine, wash only, at the
+  stroke's level step: hit(..., gainDb)). Noise tables: one set per drum (average colour of its fits, 1 s), L and R
+  read half a second apart (one 2 s set per fit would have cost ~300 MB). Data: export_oh.py -> ohdata.txt (9 MB
+  text) + ohir.bin (1.6 MB). export_cymbals.py made importable (main()); cymdata unchanged, cymbals bit-identical.
+- The response starts 240 samples (5 ms) before the arrival; ohresp.apply drops each stroke's output before its
+  onset. The plugin matches that: each new stroke's first 240 samples are worked out ahead (a copy of its voice) and
+  their pre-onset output is subtracted as it leaves the convolver (OhDrum::anticipate). Without it the snare's
+  overheads had a 5 ms pre-echo.
+- Latency: 240 + 128 = 368 samples at 48 kHz (7.7 ms), reported to the host; every other bus is delayed to match.
+- Overheads group: volume, mute, solo, width (0-150 %, mid/side). Soloing any drum or cymbal silences the overheads.
+  Channel mutes don't touch the overheads (as with real mics).
+- ohcheck.py (PART= close | conv | noise | all): shape vs kit.py within Python's own spread (all: 0.6-0.95 dB vs
+  0.7-1.1). LEVEL NOTE: snare and toms play 3.5-4 dB quieter (relative to the kick) than in kit.py's demos, close
+  and overheads alike - kit.py set their level from a stroke with a random tick (human=None), the plugin from the
+  real fixed-tick stroke. User approved the plugin's balance in 0.1; the mixer covers it anyway.
+- Test host: 12 s groove 6.9% of real time on this machine (2.9% without overheads); load 1.85 s; 44.1 kHz fine.
+- Next: sample import (plain playback / layering first).
