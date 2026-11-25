@@ -26,7 +26,7 @@ AardvarkKitProcessor::AardvarkKitProcessor()
     { std::istringstream in(std::string(KitData::cymdata_txt, size_t(KitData::cymdata_txtSize))); cymbals.load(in); }
     int maxRings = 0; for (auto& kv : kit.drums) for (auto& l : kv.second.layers) maxRings = std::max(maxRings, int(l.f.size()));
     // each instrument scaled so a full stroke peaks at its listening level (as kit.py)
-    std::vector<float> tmp(size_t(kit::SR));
+    std::vector<float> tmp(static_cast<size_t>(kit::SR), 0.f);
     for (auto& p : DRUM_PLACES) {
         auto it = kit.drums.find(p.name); if (it == kit.drums.end()) continue;
         DrumSlot& s = drums[p.name]; s.drum = &it->second; s.pan = p.pan;
