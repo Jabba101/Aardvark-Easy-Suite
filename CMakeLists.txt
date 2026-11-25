@@ -64,7 +64,14 @@ set_target_properties(pffft PROPERTIES POSITION_INDEPENDENT_CODE ON)
 #     CATEGORIES  <VST3 categories, e.g. Fx Dynamics>
 #     SOURCES     <the plugin's own files>)
 function(add_easy_plugin target)
-    cmake_parse_arguments(PLUGIN "" "NAME;CODE;VERSION;BUNDLE_ID" "CATEGORIES;SOURCES" ${ARGN})
+    cmake_parse_arguments(PLUGIN "INSTRUMENT" "NAME;CODE;VERSION;BUNDLE_ID" "CATEGORIES;SOURCES" ${ARGN})
+    if(PLUGIN_INSTRUMENT)   # (an instrument: played from MIDI, makes its own sound)
+        set(PLUGIN_SYNTH TRUE)
+        set(PLUGIN_AU_TYPE kAudioUnitType_MusicDevice)
+    else()
+        set(PLUGIN_SYNTH FALSE)
+        set(PLUGIN_AU_TYPE kAudioUnitType_Effect)
+    endif()
 
     juce_add_plugin(${target}
         VERSION                     ${PLUGIN_VERSION}
@@ -74,8 +81,8 @@ function(add_easy_plugin target)
         PLUGIN_MANUFACTURER_CODE    Hmst              # 4 characters, the same for every plugin - never change it
         PLUGIN_CODE                 ${PLUGIN_CODE}
         FORMATS                     VST3 AU           # AU is only built on a Mac
-        IS_SYNTH                    FALSE
-        NEEDS_MIDI_INPUT            FALSE
+        IS_SYNTH                    ${PLUGIN_SYNTH}
+        NEEDS_MIDI_INPUT            ${PLUGIN_SYNTH}
         NEEDS_MIDI_OUTPUT           FALSE
         IS_MIDI_EFFECT              FALSE
         EDITOR_WANTS_KEYBOARD_FOCUS FALSE
@@ -85,7 +92,7 @@ function(add_easy_plugin target)
         NEEDS_WEB_BROWSER           FALSE
         NEEDS_CURL                  FALSE
         VST3_CATEGORIES             ${PLUGIN_CATEGORIES}
-        AU_MAIN_TYPE                kAudioUnitType_Effect)
+        AU_MAIN_TYPE                ${PLUGIN_AU_TYPE})
 
     target_sources(${target} PRIVATE ${PLUGIN_SOURCES} ${SHARED_SOURCES})
     target_include_directories(${target} PRIVATE Shared Effects)
@@ -462,3 +469,27 @@ add_holo_look(EasyFlange 12)
 add_holo_look(EasyFilter 13)
 add_holo_look(EasyLimiter 14)
 add_holo_look(EasyUnbleed 15)   # (not in the strip: its own panel, HoloUnbleed.cpp)
+
+# ---- Aardvark Kit: the modelled drum kit, an instrument ---------------------
+add_easy_plugin(AardvarkKit
+    INSTRUMENT
+    NAME        "Aardvark Kit"
+    CODE        Akit
+    VERSION     0.1.0
+    BUNDLE_ID   com.homestudio.aardvarkkit
+    CATEGORIES  Instrument Drum
+    SOURCES     Effects/Kit/KitEngine.h
+                Effects/Kit/CymEngine.h
+                Plugins/AardvarkKit/PluginProcessor.h
+                Plugins/AardvarkKit/PluginProcessor.cpp)
+
+juce_add_binary_data(KitData
+    HEADER_NAME KitData.h
+    NAMESPACE   KitData
+    SOURCES     Plugins/AardvarkKit/Data/kitdata.txt
+                Plugins/AardvarkKit/Data/cymdata.txt)
+set_target_properties(KitData PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(AardvarkKit PRIVATE KitData)
+if(MSVC)
+    target_compile_options(AardvarkKit PRIVATE /arch:AVX)   # (the rings run far faster; any PC since 2011 has AVX)
+endif()

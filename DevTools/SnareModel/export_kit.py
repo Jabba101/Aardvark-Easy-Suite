@@ -70,5 +70,5 @@ for name, fit, kind, folder, layers in DRUMS:
         v = VAR.get(fit, {}).get(ln, {})
         out.append('vary ' + fl([v.get(k, 0.0) for k in ('level', 'tilt', 'wires', 'tick', 'glide')]))
     print(name, len(layers), 'layers', flush=True)
-open('/home/claude/easy-comp/DevTools/KitEngine/kitdata.txt', 'w').write('\n'.join(out) + '\n')
-print('kitdata.txt: %.1f MB' % (os.path.getsize('/home/claude/easy-comp/DevTools/KitEngine/kitdata.txt') / 1e6))
+open('/home/claude/easy-comp/Plugins/AardvarkKit/Data/kitdata.txt', 'w').write('\n'.join(out) + '\n')
+print('kitdata.txt: %.1f MB' % (os.path.getsize('/home/claude/easy-comp/Plugins/AardvarkKit/Data/kitdata.txt') / 1e6))

@@ -60,5 +60,5 @@ for inst, fits in CYM:
         else:                                                    # (a hat stroke: wash only)
             out += wash_lines(p)
     print(inst, fits, flush=True)
-path = '/home/claude/easy-comp/DevTools/KitEngine/cymdata.txt'
+path = '/home/claude/easy-comp/Plugins/AardvarkKit/Data/cymdata.txt'
 open(path, 'w').write('\n'.join(out) + '\n'); print('cymdata.txt: %.1f MB' % (os.path.getsize(path) / 1e6))

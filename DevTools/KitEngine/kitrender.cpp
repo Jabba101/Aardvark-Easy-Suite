@@ -2,7 +2,7 @@
 //   kitrender kitdata.txt <drum> <layer|velocity> <seed> <out.wav> [vary]
 //   (layer name: that layer at its own level, no variation - as snare.render(layer, 0.8, human={}); a number 0-1:
 //    the velocity picks the layer as the plugin will; 'vary' adds a stroke's measured variation)
-#include "kitengine.h"
+#include "../../Effects/Kit/KitEngine.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

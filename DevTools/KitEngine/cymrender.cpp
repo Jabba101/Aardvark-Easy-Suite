@@ -1,7 +1,7 @@
 // Command-line checker for the live cymbal / hi-hat engine.
 //   cymrender cymdata.txt <cymbal> <events> <seed> <out.wav> <seconds> [stickDb]
 //   events: fit:time:velocity[:open|:choke],...   e.g. RideMTip:0:0.8,RideMBell:0.5:0.8   (HatOpen:0:0.8:open,HatFoot:0.3:0.8:choke)
-#include "cymengine.h"
+#include "../../Effects/Kit/CymEngine.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

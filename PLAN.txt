@@ -1437,3 +1437,17 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   (2) all of a fit's bands must read the SAME noise position (one noise, overlapping band edges add coherently; separate
   positions lost ~1 dB). cymcheck.py: every stroke type within Python's own spread (typical 0.3-0.9 dB), ride pattern
   (play) 0.14 dB, STICK +6 0.8. Open hat choked by the pedal: ~verified by level after the choke.
+
+== 25 Nov 2026: playable core - Aardvark Kit (VST3 instrument) ==
+- Engines moved to Effects/Kit (KitEngine.h, CymEngine.h); load from a stream; no allocation per drum stroke
+  (voices sized at set-up; ring high-pass reads the layer's coefficients in place). Cymbal strokes still allocate
+  their note lists - fix with the real-time-safety pass. Drums re-checked after the move: 0.17-0.32 dB vs Python.
+- Plugins/AardvarkKit: add_easy_plugin(... INSTRUMENT) (IS_SYNTH + MIDI in, AU MusicDevice), code Akit, VST3
+  Instrument|Drum. Data embedded (KitData binary data, from Plugins/AardvarkKit/Data - the exporters write there now).
+- MIDI: GM notes. 36 kick, 35 felt kick, 38/40 snare, 37 side stick, 48/50 tom10, 45/47 tom12, 41/43 tom14,
+  42 closed hat (HatEdge from velocity 0.7), 44 pedal, 46 open (closed/pedal choke it), 51 ride bow, 53 bell,
+  59 crashed ride, 49 AC17, 57 AC18, 55 SK19, 56 SK20 (for now), 52 China.
+- Parameters: Volume (default -6 dB: full stacked hits reach 0 dBFS at 0 dB), Ride stick 0..+6 (default +6),
+  Stroke variation on/off. Generic window. Engine at 48 kHz, other host rates resampled (44.1k matches within 0.1 dB).
+- Linux test host: load 1.4 s, a 12 s groove renders at 2.8% of real time (no overheads in the core).
+- Next: user tests in Samplitude -> mixer/groups (volume, pan, mute, solo, group buses, overheads bus).

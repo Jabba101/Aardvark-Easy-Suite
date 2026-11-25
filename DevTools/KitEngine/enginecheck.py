@@ -15,7 +15,7 @@ for c in cases:
     py=[tab(snare.render(layer,0.8,seed=s,length=1.3,human={})) for s in range(4)]
     cc=[]
     for s in range(4):
-        subprocess.run(['/tmp/kitrender','/home/claude/easy-comp/DevTools/KitEngine/kitdata.txt',drum,layer,str(s+1),'/tmp/kr.wav'],capture_output=True)
+        subprocess.run(['/tmp/kitrender','/home/claude/easy-comp/Plugins/AardvarkKit/Data/kitdata.txt',drum,layer,str(s+1),'/tmp/kr.wav'],capture_output=True)
         cc.append(tab(sf.read('/tmp/kr.wav')[0][:int(1.3*SR)]))
     P=np.mean(py,0); C=np.mean(cc,0); k=P>P.max()-45; d=(C-P)[k]
     pyspread=np.sqrt(np.mean(((py[0]-py[1])[k])**2))

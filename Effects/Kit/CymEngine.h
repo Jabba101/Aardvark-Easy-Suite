@@ -4,7 +4,7 @@
 // load (the fine colour, then each band's filter) and shaped by envelopes (strokes adding as power), the stick's
 // click and tick, the open hat choked (25 ms) by the next closed / pedal hat. No JUCE needed.
 #pragma once
-#include "kitengine.h"
+#include "KitEngine.h"
 #include <complex>
 #include <algorithm>
 
@@ -50,6 +50,7 @@ struct Cymbal {
     std::vector<Stroke> strokes;
     int64_t now = 0;                                      // samples since the start
     std::vector<float> washAmp;                           // per fit x band: the amplitude at the last block's end
+    std::vector<double> pwBuf;                            // (per block: each oscillator's power)
     std::mt19937 rng{7};
     bool muteWash = false, muteNotes = false, muteStick = false;   // (for the checker: one part at a time)
 
@@ -89,6 +90,8 @@ struct Cymbal {
             o.wscale = float(o.wander / (std::sqrt(ss / 18000.0) + 1e-12));
         }
         size_t nb = 0; for (auto& F : fits) nb += F.bands.size(); washAmp.assign(nb, 0.f);
+        pwBuf.assign(osc.size(), 0.0); strokes.reserve(256);
+        bandPos(fits[0], 0);   // (set up the noise read positions now, not on the audio thread)
     }
 
     const CymFit* fit(const std::string& n) const { for (auto& F : fits) if (F.name == n) return &F; return nullptr; }
@@ -139,7 +142,7 @@ struct Cymbal {
                 fp = (p0 + size_t(B)) % (2 * size_t(SR));
             }
             // --- the notes: each oscillator's amplitude from every stroke that feeds it (powers added)
-            std::vector<double> pw(osc.size(), 0.0);
+            std::vector<double>& pw = pwBuf; std::fill(pw.begin(), pw.end(), 0.0);
             for (auto& st : strokes) {
                 float tt = float(t1 - st.start) / SR; if (tt < 0) continue;
                 for (auto& r : st.notes) {
@@ -187,8 +190,8 @@ struct Cymbal {
 
 struct Cymbals {
     std::map<std::string, Cymbal> all;
-    bool load(const std::string& path) {
-        std::ifstream in(path); if (!in) return false;
+    bool load(const std::string& path) { std::ifstream in(path); if (!in) return false; return load(in); }
+    bool load(std::istream& in) {
         std::string line; Cymbal* c = nullptr; CymFit* F = nullptr; WashBand* B = nullptr; NoteDef* N = nullptr;
         while (std::getline(in, line)) {
             std::istringstream is(line); std::string key; is >> key;

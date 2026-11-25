@@ -8,7 +8,7 @@ def lvl(y,lo,hi,a,b):
 BB=((150,600),(600,1500),(1500,3000),(3000,6000),(6000,12000),(12000,20000))
 def tab(y,W): y=np.concatenate([np.zeros(PRE),y]); return np.array([[lvl(y,lo,hi,a,b) for a,b in W] for lo,hi in BB])
 def cpp(inst,ev,seed,L,stick=0):
-    subprocess.run(['/tmp/cymrender','/home/claude/easy-comp/DevTools/KitEngine/cymdata.txt',inst,ev,str(seed),'/tmp/cr.wav',str(L),str(stick)],capture_output=True)
+    subprocess.run(['/tmp/cymrender','/home/claude/easy-comp/Plugins/AardvarkKit/Data/cymdata.txt',inst,ev,str(seed),'/tmp/cr.wav',str(L),str(stick)],capture_output=True)
     return sf.read('/tmp/cr.wav')[0]
 def compare(label, pyf, ev, inst, L, W, stick=0):
     P=np.mean([tab(pyf(s),W) for s in range(NS)],0); C=np.mean([tab(cpp(inst,ev,s+1,L,stick),W) for s in range(NS)],0)

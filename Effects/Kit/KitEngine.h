@@ -53,8 +53,8 @@ struct Kit {
 
     static std::vector<double> nums(std::istringstream& is) { std::vector<double> v; double x; while (is >> x) v.push_back(x); return v; }
 
-    bool load(const std::string& path) {
-        std::ifstream in(path); if (!in) return false;
+    bool load(const std::string& path) { std::ifstream in(path); if (!in) return false; return load(in); }
+    bool load(std::istream& in) {
         std::string line; Drum* d = nullptr; Layer* L = nullptr;
         while (std::getline(in, line)) {
             std::istringstream is(line); std::string key; is >> key;
@@ -102,14 +102,15 @@ struct DrumVoice {
     const Layer* L = nullptr; bool active = false; int64_t n = 0;
     float gain = 1, wireGain = 1, tickGain = 1, glideA = 0;
     std::vector<float> re, im, cr, ci, amp0, dec; int nm = 0;
-    Biquads hp; size_t noisePos = 0; float pulsePh = 0;
+    const std::vector<double>* hpc = nullptr; double hpz[16] = {0}; size_t noisePos = 0; float pulsePh = 0;   // (the rings' high-pass: the layer's own coefficients, read in place)
     int64_t maxLen = 0;
+    void reserve(int maxRings) { re.resize(maxRings); im.resize(maxRings); cr.resize(maxRings); ci.resize(maxRings); amp0.resize(maxRings); dec.resize(maxRings); }
 
     void start(const Layer& layer, float levelGain, const Human& h, std::mt19937& rng) {
         L = &layer; active = true; n = 0; nm = int(L->f.size());
         gain = levelGain * std::pow(10.f, h.level / 20.f); wireGain = std::pow(10.f, h.wires / 20.f); tickGain = std::pow(10.f, h.tick / 20.f);
         glideA = L->hasGlide ? std::max(L->glideA + h.glide, 0.f) : 0.f;
-        re.resize(nm); im.resize(nm); cr.resize(nm); ci.resize(nm); amp0.resize(nm); dec.resize(nm);
+        if (int(re.size()) < nm) { re.resize(nm); im.resize(nm); cr.resize(nm); ci.resize(nm); amp0.resize(nm); dec.resize(nm); }   // (reserve() at set-up: no allocation here)
         float longest = 0.f;
         for (int k = 0; k < nm; ++k) {
             float g = 1.f;
@@ -121,7 +122,7 @@ struct DrumVoice {
             longest = std::max(longest, L->t60[k]);
         }
         setCoeffs(0.0);
-        hp.set(L->hp);
+        hpc = L->hp.empty() ? nullptr : &L->hp; std::fill(std::begin(hpz), std::end(hpz), 0.0);
         std::uniform_int_distribution<size_t> pos(0, L->wireNoise.size() - 1); noisePos = pos(rng);
         std::uniform_real_distribution<float> ph(0.f, 6.2831853f); pulsePh = ph(rng);
         maxLen = int64_t(std::min(longest, 3.0f) * SR) + SR / 10;
@@ -149,7 +150,14 @@ struct DrumVoice {
                 }
                 if (t < L->contact) { float a = std::sin(1.5707963f * float(t / L->contact)); head *= a * a; }
                 if (L->ringRise > 0 && t < L->ringRise) { float a = std::sin(1.5707963f * float(t / L->ringRise)); head *= a * a; }
-                if (!hp.empty()) head = hp.run(head);
+                if (hpc) {
+                    double y = head; const auto& c = *hpc;
+                    for (size_t q = 0; q < c.size() / 6 && q < 8; ++q) {
+                        const double* k = &c[q * 6]; double* w = &hpz[q * 2]; double o = k[0] * y + w[0];
+                        w[0] = k[1] * y - k[4] * o + w[1]; w[1] = k[2] * y - k[5] * o; y = o;
+                    }
+                    head = float(y);
+                }
                 if (!L->push.empty() && size_t(n + i) < L->push.size()) head += L->push[size_t(n + i)];
                 // the wires: plateau, then a straight fade in dB; pulsing with the snare-side head; rising in on soft strokes
                 float edb = t < L->hold ? L->plateau : L->plateau - L->rate * float(t - L->hold);
