@@ -1343,3 +1343,6 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   takes' -> variation24_cal.json (USE THIS ONE). Most measures within ~0.5-1.5x the real spread; the "tick" measure on
   soft snare strokes stays high - it is thrown by wire noise in the first ms, not controlled by the click.
   Sent Vary_Snare_16ths.wav, Vary_Kick_DoublePedal.wav, Vary_Toms_Run.wav: each passage without, then with variation.
+- USER APPROVED the per-stroke variation for now ("a great start... use this for the time being and keep moving on
+  - if we need to tweak it later then we will, only using over a period of time will tell us").
+- NEXT: the whole kit playing together (kit.py) - drums with variation, hats, ride (cymbal.play), crashes, China.
