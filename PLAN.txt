@@ -1332,3 +1332,14 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   modelled); (3) cymbal strength response stays the rule (softer = quieter throughout) - no soft cymbal takes will
   come; the Sweet K brush takes are the only soft-strike data; (4) wire-pulse measurement (unreliable, not audibly
   a problem); (5) then: one kit playing together, and the step towards a playable VST3 instrument (MIDI).
+- PER-STROKE VARIATION (25 Nov): vary.py measures, per drum and strength, how the user's takes differ from each
+  other: level (peak), tilt (dB/oct, 150-2400 Hz, 10-50 ms), wires (3-10 kHz vs rings), tick (2-8 kHz, first 4 ms),
+  glide (toms, start sharpness) -> fit24/variation24.json. Real spreads: level 0.2-1.2 dB, tilt 0.2-0.7 dB/oct,
+  wires 0.3-1.7 dB, tick 0.3-3.7 dB, glide 1-2 % of pitch. Limiter-pinned sets (KickFelt Hard, Tom10 Hard) borrow
+  the next strength's level spread; tick capped 2.5 dB. snare.render(human=...) applies one stroke's offsets
+  (level, tilt per ring about 500 Hz, wires, tick, glide); drumplay.stroke(var=) draws them. The stick's click now
+  keeps ONE shape per layer when varied (a fresh random click per stroke varied far more than the real strokes).
+  varycal.py scales each spread until the model's spread (16 strokes, same strokes each pass, 3 passes) matches the
+  takes' -> variation24_cal.json (USE THIS ONE). Most measures within ~0.5-1.5x the real spread; the "tick" measure on
+  soft snare strokes stays high - it is thrown by wire noise in the first ms, not controlled by the click.
+  Sent Vary_Snare_16ths.wav, Vary_Kick_DoublePedal.wav, Vary_Toms_Run.wav: each passage without, then with variation.

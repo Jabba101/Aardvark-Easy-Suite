@@ -32,8 +32,13 @@ def tick_window(n):
     t = np.arange(n) / SR
     return (1 - np.exp(-t / 0.0003)) * np.exp(-t / 0.0025)
 
-def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, threshold=None, power=None, settle=None, slap=None, click=True, pitch=1.0, dry=False, feel=None, resonance=None):
+def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, threshold=None, power=None, settle=None, slap=None, click=True, pitch=1.0, dry=False, feel=None, resonance=None, human=None):
     p = FITS[damping]; rng = np.random.default_rng(seed)
+    # (25 Nov: the stick's click keeps ONE shape per strength layer - a fresh random click on every stroke varied far
+    #  more than the user's real strokes; its stroke-to-stroke variation now comes only from the measured 'tick')
+    rng_tick = np.random.default_rng(p.get('tickSeed', 12345)) if human is not None else rng
+    hu = human or {}   # (25 Nov: this stroke's own offsets, drawn from the user's measured take-to-take variation -
+                       #  level dB, tilt dB/octave about 500 Hz, wires dB, tick dB, glide (pitch ratio))
     # FEEL (velocity sensitivity): 1 = soft hits change as much as on the recordings; lower = soft hits stay
     # closer to the full hit (every loudness and tone change scales down together). A plugin knob later.
     if feel is None: feel = p.get('feel', 0.3 if KICK else 1.0)
@@ -44,7 +49,7 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
     # softer = quieter and darker (a longer stick contact), harder = louder and brighter
     tilt = velocity - v_ref
     if 'glide' in p:   # (24 Nov toms: the MEASURED glide - every ring starts sharp by A and settles with tau)
-        lift = 1.0 + p['glide'][0] * np.exp(-t / p['glide'][1])
+        lift = 1.0 + max(p['glide'][0] + hu.get('glide', 0.0), 0.0) * np.exp(-t / p['glide'][1])
     else:
         lift = 1.0 + 0.010 * (velocity ** 2 - v_ref ** 2) * np.exp(-t / 0.03)
     head = np.zeros(n)
@@ -65,6 +70,7 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
         if m['t60'] < 0.03: continue   # (shorter than 30 ms: the stick's impact, not a ring - the tick carries it)
         if m['f'] < p.get('minModeHz', 0.0): continue   # (24 Nov: the fit's very low "rings" are the stick's shove - a thump)
         g = (velocity / v_ref) ** 1.5 * np.exp(tilt * 0.9 * (m['f'] * pitch / 1000.0))
+        if hu.get('tilt'): g *= 10 ** (hu['tilt'] * np.log2(max(m['f'] * pitch, 20.0) / 500.0) / 20)
         if dry: g /= roomfilter.boost(m['f'])   # (the room taken out of this ring, before it's moved)
         # (re-pitched like a real drum: every ring moves together; a lower drum sustains a little longer)
         t60 = m['t60']
@@ -111,6 +117,7 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
     wc = np.array(p['wireColour'])
     if not (KICK or TOM): wc = wc * np.clip(np.linspace(0, SR / 2, len(wc)) / 200.0, 0, 1)   # (wires don't buzz in the deep bass)
     buzz = coloured_noise(wc, n, rng) * env * pulse * wires * p.get('buzz', 1.0)
+    if hu.get('wires'): buzz = buzz * 10 ** (hu['wires'] / 20)
     wr = p.get('wireRise', 0.0)                     # (24 Nov: on a softer stroke the wires take a moment to get going)
     if wr > 0: buzz *= np.where(t < wr, np.sin(0.5 * np.pi * np.clip(t / wr, 0, 1)) ** 2, 1.0)   # (on a kick / toms: the snare and hardware buzzing in sympathy; off for clean recordings)
     # the stick's own tick on the coated head
@@ -121,12 +128,12 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
             tc[(fq >= lo) & (fq < hi)] = gain
         tc = np.convolve(tc, np.ones(5) / 5, 'same')
         if not KICK: tc[fq < 150] = 0.0   # (a stick's tick has no deep thump: that's the rings' job)
-        tick = coloured_noise(tc / (tc.max() + 1e-12), cn, rng) * tick_window(cn)
+        tick = coloured_noise(tc / (tc.max() + 1e-12), cn, rng_tick) * tick_window(cn)
         tick *= (tc.max()) * (velocity / v_ref) ** 2.2 * p.get('tickScale', 1.0)
     else:
         tc = np.array(p['clickColour']); fq = np.linspace(0, SR / 2, len(tc))
         tc = tc * np.clip((fq - 1500.0) / 1500.0, 0, 1)
-        tick = coloured_noise(tc / (tc.max() + 1e-12), cn, rng) * np.hanning(cn)
+        tick = coloured_noise(tc / (tc.max() + 1e-12), cn, rng_tick) * np.hanning(cn)
         tick *= p['clickRms'] / (np.sqrt((tick ** 2).mean()) + 1e-12) * (velocity / v_ref) ** 2.2 * p.get('tickGain', 1.0)
     # the air push: the slow shove of air off the head into the mic (well below the rings - felt more than heard)
     if 'push' in p:
@@ -135,8 +142,10 @@ def render(damping='No_Dampening', velocity=0.8, wires=1.0, seed=1, length=1.9, 
     if not (KICK or TOM):   # (snare: the wires and the tick stay out of the deep bass - a clean 150 Hz high-pass)
         hp150 = butter(4, 150, 'high', fs=SR, output='sos')
         buzz = sosfilt(hp150, buzz); tick = sosfilt(hp150, np.pad(tick, (0, 480)))
+    if hu.get('tick'): tick = tick * 10 ** (hu['tick'] / 20)
     out = head + buzz
     if click: out[:len(tick)] += tick[:n]
+    if hu.get('level'): out = out * 10 ** (hu['level'] / 20)
     return out
 
 def wire_envelope(y):

@@ -13,7 +13,12 @@ def layers(takes_folder, names):
         pk = [20 * np.log10(np.abs(sf.read(f)[0]).max()) for f in sorted(glob.glob('%s/%s [0-9].wav' % (takes_folder, nm.replace('_', ' ') if False else nm)))]
         out.append((nm, float(np.median(pk))))
     return sorted(out, key=lambda q: q[1])
-def stroke(snare_mod, lay, velocity, seed=1, length=1.0):
+def stroke(snare_mod, lay, velocity, seed=1, length=1.0, var=None):
+    """var: the drum's measured variation per strength layer (variation24.json) - each stroke draws its own offsets."""
     top = lay[-1][1]; want = top + 40 * np.log10(max(velocity, 1e-3))
     nm, pk = min(lay, key=lambda q: abs(q[1] - want))
-    return snare_mod.render(nm, 0.8, seed=seed, length=length) * 10 ** ((want - pk) / 20), nm
+    human = None
+    if var and nm in var:
+        import vary
+        human = vary.draw(var[nm], np.random.default_rng(seed + 7919))
+    return snare_mod.render(nm, 0.8, seed=seed, length=length, human=human) * 10 ** ((want - pk) / 20), nm
