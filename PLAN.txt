@@ -1363,3 +1363,7 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - USER: tick "better... a good jazzy vibe but we need something stronger for rock". STICK control (stick_db) on
   cymbal.render / play / kit.render (ride only): 0 dB = as recorded (the user's jazz touch). Sent Ride_Accents and
   Kit_Demo at Stick +3 dB and +6 dB to choose by ear.
+- USER: "easily the +6". STICK range for the ride: 0 dB (as recorded - the user's jazz touch) to +6 dB (rock default).
+  "Beyond that should maybe be a different sound, e.g. a nylon tip stick for a more cutting strike" -> later idea: a
+  STICK TYPE (wood / nylon tip) with its own tick colour and shape - no nylon recordings, so it would be designed
+  (brighter, glassier, sharper), not measured. Approved ride fits (with the stick tick) updated in fit/approved/.
