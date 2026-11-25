@@ -475,14 +475,16 @@ add_easy_plugin(AardvarkKit
     INSTRUMENT
     NAME        "Aardvark Kit"
     CODE        Akit
-    VERSION     0.3.0
+    VERSION     0.4.0
     BUNDLE_ID   com.homestudio.aardvarkkit
     CATEGORIES  Instrument Drum
     SOURCES     Effects/Kit/KitEngine.h
                 Effects/Kit/CymEngine.h
                 Effects/Kit/OhEngine.h
                 Plugins/AardvarkKit/PluginProcessor.h
-                Plugins/AardvarkKit/PluginProcessor.cpp)
+                Plugins/AardvarkKit/PluginProcessor.cpp
+                Plugins/AardvarkKit/PluginEditor.h
+                Plugins/AardvarkKit/PluginEditor.cpp)
 
 juce_add_binary_data(KitData
     HEADER_NAME KitData.h

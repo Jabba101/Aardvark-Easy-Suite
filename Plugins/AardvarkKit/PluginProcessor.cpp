@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "KitData.h"
+#include "PluginEditor.h"
 #include <sstream>
 
 namespace {
@@ -55,6 +56,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
                                                           juce::AudioParameterFloatAttributes().withStringFromValueFunction(panText).withValueFromStringFunction(panValue)));
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_mute", 2}, name + " mute", false));
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_solo", 2}, name + " solo", false));
+        l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{id + "_smpmode", 4}, name + " sample", juce::StringArray{"Off", "Layer", "Replace"}, 0));
+        l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_smpgain", 4}, name + " sample level", juce::NormalisableRange<float>(-30.f, 12.f, 0.1f), 0.f, dB));
     }
     return l;
 }
@@ -78,6 +81,13 @@ AardvarkKitProcessor::AardvarkKitProcessor()
     for (int g = 0; g < NUM_GROUPS; ++g) {
         juce::String id = juce::String("grp_") + GROUP_IDS[g];
         groups[size_t(g)].vol = params.getRawParameterValue(id + "_vol"); groups[size_t(g)].mute = params.getRawParameterValue(id + "_mute");
+    }
+    formats.registerBasicFormats();
+    slots.resize(CHANNELS.size());
+    for (size_t i = 0; i < CHANNELS.size(); ++i) {
+        juce::String id = juce::String("ch_") + CHANNELS[i].id; SampleSlot& sl = slots[i];
+        sl.mode = params.getRawParameterValue(id + "_smpmode"); sl.gainDb = params.getRawParameterValue(id + "_smpgain");
+        sl.norm = std::pow(10.f, CHANNELS[i].levelDb / 20.f);    // (a full-velocity sample peaks where the model's full stroke does)
     }
     pOhSolo = params.getRawParameterValue("grp_overheads_solo"); pOhWidth = params.getRawParameterValue("grp_overheads_width");
     { std::istringstream in(std::string(KitData::kitdata_txt, size_t(KitData::kitdata_txtSize))); kit.load(in); }
@@ -128,7 +138,10 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
     const bool vary = pVary->load() > 0.5f;
     auto drum = [&](const char* name) {
         auto it = drums.find(name); if (it == drums.end()) return;
-        DrumSlot& s = it->second; float g = 1; const kit::Layer* L = kit.pick(*s.drum, v, g);
+        DrumSlot& s = it->second; const int mode = sampleMode(s.ch);
+        if (mode != SmpOff) playSample(s.ch, v, false);
+        if (mode == SmpReplace) return;                        // (the sample instead of the model: its overheads too)
+        float g = 1; const kit::Layer* L = kit.pick(*s.drum, v, g);
         kit::Human h = vary ? kit::drawHuman(*L, rng) : kit::Human{};
         // a free voice, or the oldest
         int k = -1; for (int i = 0; i < VOICES; ++i) if (!s.v[size_t(i)].active) { k = i; break; }
@@ -144,6 +157,9 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
     };
     auto cym = [&](const char* name, const char* fit, bool open = false, bool chokes = false, bool stick = false) {
         auto it = cyms.find(name); if (it == cyms.end()) return;
+        const int mode = sampleMode(it->second.ch);
+        if (mode != SmpOff) playSample(it->second.ch, v, std::string(name) == "hats");   // (one hi-hat: a new hat sample cuts the last)
+        if (mode == SmpReplace) return;
         if (const kit::CymFit* F = it->second.cym->fit(fit)) it->second.cym->hit(F, v, stick ? pStick->load() : 0.f, open, chokes);
     };
     switch (note) {
@@ -207,6 +223,7 @@ void AardvarkKitProcessor::mixInto(int ch, const float* src, int from, int n) {
 
 void AardvarkKitProcessor::renderEngine(int from, int to) {
     const int n = to - from; if (n <= 0) return;
+    if (samplesOn) renderSamples(from, to);
     for (auto& kv : drums) {
         DrumSlot& s = kv.second; bool any = false; for (auto& v : s.v) any |= v.active;
         std::fill(mono.begin(), mono.begin() + n, 0.f);
@@ -245,6 +262,7 @@ void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     for (auto& g : groups) { std::fill(g.L.begin(), g.L.begin() + m, 0.f); std::fill(g.R.begin(), g.R.begin() + m, 0.f); }
     std::fill(ohL.begin(), ohL.begin() + m, 0.f); std::fill(ohR.begin(), ohR.begin() + m, 0.f);
     updateTargets();
+    juce::SpinLock::ScopedTryLockType sampleGuard(sampleLock); samplesOn = sampleGuard.isLocked();   // (loading a sample right now: this block without them)
     int pos = 0;
     for (const auto meta : midi) {
         const auto msg = meta.getMessage();
@@ -286,10 +304,99 @@ void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 }
 
 void AardvarkKitProcessor::getStateInformation(juce::MemoryBlock& d) {
-    if (auto x = params.copyState().createXml()) copyXmlToBinary(*x, d);
+    auto st = params.copyState();
+    for (size_t i = 0; i < CHANNELS.size(); ++i) st.setProperty(juce::String("smp_") + CHANNELS[i].id, samplePath(int(i)), nullptr);   // (the sample files: by path)
+    if (auto x = st.createXml()) copyXmlToBinary(*x, d);
 }
 void AardvarkKitProcessor::setStateInformation(const void* d, int n) {
-    if (auto x = getXmlFromBinary(d, n)) params.replaceState(juce::ValueTree::fromXml(*x));
+    auto x = getXmlFromBinary(d, n); if (!x) return;
+    auto st = juce::ValueTree::fromXml(*x); params.replaceState(st);
+    for (size_t i = 0; i < CHANNELS.size(); ++i) {
+        juce::String p = st.getProperty(juce::String("smp_") + CHANNELS[i].id).toString();
+        if (p.isEmpty()) clearSample(int(i)); else if (p != samplePath(int(i))) loadSample(int(i), juce::File(p));
+    }
+}
+
+// ---- samples -------------------------------------------------------------------------------------------------
+juce::AudioProcessorEditor* AardvarkKitProcessor::createEditor() { return new AardvarkKitEditor(*this); }
+
+int AardvarkKitProcessor::sampleMode(int ch) const {
+    const SampleSlot& sl = slots[size_t(ch)]; if (!samplesOn || !sl.active) return SmpOff;
+    return juce::jlimit(0, 2, int(sl.mode->load() + 0.5f));
+}
+
+bool AardvarkKitProcessor::loadSample(int ch, const juce::File& f, juce::String* error) {
+    if (ch < 0 || ch >= int(slots.size())) return false;
+    std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(f));
+    if (!r) { if (error) *error = "Can't read " + f.getFileName() + " (WAV, AIFF or FLAC please)"; return false; }
+    const double secs = double(r->lengthInSamples) / r->sampleRate;
+    if (secs > 30.0) { if (error) *error = f.getFileName() + " is longer than 30 seconds"; return false; }
+    juce::AudioBuffer<float> b(int(r->numChannels), int(r->lengthInSamples)); r->read(&b, 0, b.getNumSamples(), 0, true, true);
+    // mono (you pan it in the mixer), then to the engine's 48 kHz
+    std::vector<float> mono(size_t(b.getNumSamples()), 0.f);
+    for (int c = 0; c < b.getNumChannels(); ++c) { const float* src = b.getReadPointer(c); for (size_t i = 0; i < mono.size(); ++i) mono[i] += src[i] / float(b.getNumChannels()); }
+    auto smp = std::make_unique<KitSample>(); smp->path = f.getFullPathName();
+    const double ratio = r->sampleRate / kit::SR;
+    if (std::abs(ratio - 1.0) < 1e-9) smp->data = std::move(mono);
+    else {
+        const int out = int(std::floor(mono.size() / ratio)); mono.resize(mono.size() + 64, 0.f);
+        smp->data.assign(size_t(out), 0.f); juce::LagrangeInterpolator li; li.process(ratio, mono.data(), smp->data.data(), out);
+    }
+    float pk = 0; for (float x : smp->data) pk = std::max(pk, std::fabs(x));
+    if (pk <= 0) { if (error) *error = f.getFileName() + " is silent"; return false; }
+    smp->peak = pk;
+    setSample(ch, std::move(smp));
+    if (auto* p = params.getParameter(juce::String("ch_") + CHANNELS[size_t(ch)].id + "_smpmode"))
+        if (p->getValue() < 0.25f) p->setValueNotifyingHost(p->convertTo0to1(float(SmpLayer)));   // (loading turns it on, as a layer)
+    if (onSamplesChanged) onSamplesChanged();
+    return true;
+}
+
+void AardvarkKitProcessor::setSample(int ch, std::unique_ptr<KitSample> s) {
+    std::unique_ptr<KitSample> old;
+    {
+        const juce::SpinLock::ScopedLockType l(sampleLock);      // (waits for the audio block in progress, at most)
+        for (auto& v : svoices) if (v.ch == ch) v = SampleVoice{};
+        old = std::move(slots[size_t(ch)].active); slots[size_t(ch)].active = std::move(s);
+    }
+}   // (the old one is deleted here, outside the lock)
+
+void AardvarkKitProcessor::clearSample(int ch) {
+    if (ch < 0 || ch >= int(slots.size())) return;
+    setSample(ch, nullptr);
+    if (onSamplesChanged) onSamplesChanged();
+}
+
+juce::String AardvarkKitProcessor::samplePath(int ch) const {
+    if (ch < 0 || ch >= int(slots.size())) return {};
+    const juce::SpinLock::ScopedLockType l(const_cast<juce::SpinLock&>(sampleLock));
+    return slots[size_t(ch)].active ? slots[size_t(ch)].active->path : juce::String();
+}
+
+void AardvarkKitProcessor::playSample(int ch, float v, bool chokeOthers) {
+    SampleSlot& sl = slots[size_t(ch)]; if (!sl.active) return;
+    const float g = sl.norm / sl.active->peak * juce::Decibels::decibelsToGain(sl.gainDb->load()) * v * v;   // (velocity: as the model's strokes, 40 log10 v dB)
+    for (auto& w : svoices) if (w.ch == ch && w.s && chokeOthers && w.fadeStep == 0) w.fadeStep = 1.f / (0.025f * float(kit::SR));
+    // a free voice, or fade out the oldest of this channel... simplest: the one furthest through
+    SampleVoice* best = nullptr;
+    for (auto& w : svoices) if (!w.s) { best = &w; break; }
+    if (!best) { size_t far = 0; for (auto& w : svoices) if (w.pos >= far) { far = w.pos; best = &w; } }
+    *best = SampleVoice{}; best->s = sl.active.get(); best->ch = ch; best->gain = g;
+}
+
+void AardvarkKitProcessor::renderSamples(int from, int to) {
+    const int n = to - from;
+    for (auto& w : svoices) {
+        if (!w.s) continue;
+        std::fill(mono.begin(), mono.begin() + n, 0.f);
+        const auto& d = w.s->data; int i = 0;
+        for (; i < n && w.pos < d.size(); ++i, ++w.pos) {
+            mono[size_t(i)] = d[w.pos] * w.gain * w.fade;
+            if (w.fadeStep > 0) { w.fade -= w.fadeStep; if (w.fade <= 0) { w.fade = 0; w.pos = d.size(); ++i; break; } }
+        }
+        mixInto(w.ch, mono.data(), from, i);
+        if (w.pos >= d.size()) w = SampleVoice{};
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AardvarkKitProcessor(); }

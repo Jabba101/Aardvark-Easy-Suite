@@ -7,10 +7,18 @@
 // 0.3 OVERHEADS: the drums heard by the overhead pair (each drum's measured response + noise layer), their own group
 // with volume, mute, solo and width. They come out 7.7 ms late (the response starts before the close sound arrives,
 // and the convolution works in blocks), so everything else is delayed to match and the host is told (latency).
+// 0.4 SAMPLES + WINDOW: a sample slot per channel - Off, Layer (with the model) or Replace (the model drum silent,
+// overheads too) - with its own level; velocity scales it as the model's strokes. Loaded on the message thread and
+// swapped in under a lock the audio thread only ever TRIES (if it's busy, that one block plays without samples); the
+// file paths are saved with the project. A small window with
+// two tabs: Mixer (all the controls) and Samples.
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Kit/OhEngine.h"
+
+// a loaded sample: mono, at the engine's 48 kHz
+struct KitSample { std::vector<float> data; float peak = 1; juce::String path; };
 
 class AardvarkKitProcessor : public juce::AudioProcessor {
 public:
@@ -20,7 +28,7 @@ public:
     void releaseResources() override {}
     bool isBusesLayoutSupported(const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
-    juce::AudioProcessorEditor* createEditor() override { return new juce::GenericAudioProcessorEditor(*this); }
+    juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
@@ -40,6 +48,13 @@ public:
     static const std::vector<ChannelDef>& channelDefs();
     static const char* groupId(int g);
     static const char* groupLabel(int g);
+
+    // samples (message thread): load a file into a channel's slot (true if it worked), clear it, what's loaded
+    bool loadSample(int ch, const juce::File& f, juce::String* error = nullptr);
+    void clearSample(int ch);
+    juce::String samplePath(int ch) const;
+    std::function<void()> onSamplesChanged;                    // (the window refreshes its names)
+    enum SampleMode { SmpOff, SmpLayer, SmpReplace };
 
 private:
     static constexpr int VOICES = 12;                          // strokes per drum that can ring at once
@@ -64,6 +79,15 @@ private:
     float masterG = 0;
     int64_t engineTime = 0; int curPos = 0;                    // (engine samples since start; the block offset being played)
     kit::DrumVoice scratch; std::vector<float> x0;             // (a new stroke's start, worked out ahead for the overheads)
+
+    struct SampleSlot { std::unique_ptr<KitSample> active; std::atomic<float>* mode = nullptr; std::atomic<float>* gainDb = nullptr; float norm = 1; };
+    struct SampleVoice { const KitSample* s = nullptr; size_t pos = 0; float gain = 0, fade = 1, fadeStep = 0; int ch = -1; };
+    std::vector<SampleSlot> slots; std::array<SampleVoice, 64> svoices; juce::AudioFormatManager formats;
+    juce::SpinLock sampleLock; bool samplesOn = false;          // (samplesOn: this block holds the lock)
+    void setSample(int ch, std::unique_ptr<KitSample> s);      // (message thread)
+    void playSample(int ch, float v, bool chokeOthers);
+    void renderSamples(int from, int to);
+    int sampleMode(int ch) const;
 
     void noteOn(int note, float velocity);
     void renderEngine(int from, int to);                       // engine samples [from, to) into the group buses

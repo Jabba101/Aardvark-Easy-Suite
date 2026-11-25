@@ -1487,3 +1487,23 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   real fixed-tick stroke. User approved the plugin's balance in 0.1; the mixer covers it anyway.
 - Test host: 12 s groove 6.9% of real time on this machine (2.9% without overheads); load 1.85 s; 44.1 kHz fine.
 - Next: sample import (plain playback / layering first).
+
+== 25 Nov 2026: user bounced 0.3 from Samplitude ==
+- First bounce clipped (24-bit export, 87 flat-topped runs at the loud strokes): plugin output over 0 dBFS with the
+  overheads added. User lowered Volume and the 14" tom (the 14" sits loud at the default level); second bounce clean.
+  Output meter wanted in the full window.
+- User chose: a small window now (Load sample per drum) before sample import, full window later.
+
+== 0.4.0 SAMPLES + SMALL WINDOW ==
+- Sample slot per channel (13): mode Off / Layer / Replace (Replace: the model drum is silent, its overheads too),
+  level -30..+12 dB. Loading sets Off -> Layer. Velocity as the model (amplitude v^2, i.e. 40 log10 v dB); a
+  full-velocity sample peaks at the channel's listening level (as the model's full stroke). Mono (stereo files
+  averaged), resampled to 48 kHz at load, up to 30 s, WAV / AIFF / FLAC. 64 sample voices; the hats channel's
+  samples cut each other (25 ms fade). Through the channel -> group -> delay (lines up with the overheads).
+- Loading on the message thread; swapped in under a SpinLock the audio thread only TRIES (a block that loses the race
+  plays without samples). Paths saved in the project state (smp_<channel>), reloaded on open.
+- Window: tabs Mixer (the generic control list) and Samples (rows: name, file, Load..., Clear, Off/Layer/Replace,
+  level). 820 x 560, resizable.
+- Test host: Replace v1 peak -4.00 dB (= kick level), v0.5 -15.9 (want -16); Replace removes the drum from the
+  overheads; Layer adds exactly the sample; state round trip keeps the file and mode. Snapshots of both tabs checked.
+- Later: several samples per drum by velocity (layers) and round-robin; "model this sample".
