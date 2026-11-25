@@ -122,7 +122,8 @@ struct AardvarkKitEditor::StripsPage : public juce::Component, private juce::Tim
         if (w) { w->setVisible(true); w->toFront(true); return; }
         auto* ed = proc.getStrip(g).createEditorAndMakeActive(); if (!ed) return;
         w = std::make_unique<StripWindow>(juce::String("Aardvark Kit - ") + AardvarkKitProcessor::groupLabel(g) + " strip", ed);
-        w->onClose = [this, g] { juce::MessageManager::callAsync([sp = juce::Component::SafePointer<StripsPage>(this), g] { if (sp) sp->windows[size_t(g)].reset(); }); };
+        juce::Component::SafePointer<StripsPage> self(this);
+        w->onClose = [self, g] { juce::MessageManager::callAsync([self, g] { if (self) self->windows[size_t(g)].reset(); }); };
     }
     void paint(juce::Graphics& g) override { g.fillAll(BG); }
     void resized() override {
