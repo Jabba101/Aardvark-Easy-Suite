@@ -248,6 +248,8 @@ def render(name, velocity=0.8, seed=1, length=3.0, feel=1.0):
         out += a * np.cos(2 * np.pi * np.cumsum(f + wander(n, note.get('wander', 0.0), rng)) / SR + rng.uniform(0, 2 * np.pi))
     if 'click' in p:
         c = np.array(p['click']) * p.get('clickGain', 1.0) * 10 ** (rel_db * 1.1 / 20); out[:len(c)] += c[:n]     # (harder = a little sharper)
+    tk = stick_tick(p, rel_db)
+    if tk is not None: out[:len(tk)] += tk[:n]
     for note in p.get('swells', []):
         env = np.array(note['envs'][rng.integers(len(note['envs']))]); te = np.arange(len(env)) * p['step'] / SR
         u = np.exp(rng.uniform(np.log(0.7), np.log(1.4)))          # (its swell earlier or later, this hit)
@@ -291,6 +293,8 @@ def play(events, length, seed=1, merge_hz=4.0, restrike_db=0.0):
         v = hat.V_REF * (max(vel, 1e-3) / hat.V_REF); rel_db = 30 * np.log10(v / hat.V_REF)
         if 'click' in p:
             c = np.array(p['click'])[:m] * p.get('clickGain', 1.0) * 10 ** (rel_db * 1.1 / 20); out[i0:i0 + len(c)] += c
+        tk = stick_tick(p, rel_db)
+        if tk is not None: tk = tk[:m]; out[i0:i0 + len(tk)] += tk
         edges = p['edges']; mids = [0.001 * (a + b) / 2 for a, b in p['slopeSegs']]; tl = t[:m]
         for note in p['notes'] + p.get('swells', []):
             if 'envs' in note:
@@ -323,3 +327,34 @@ def set_note_jitter(name, files, channel=0, a=0.05, b=1.0):
         sd.append(np.std(e))
     p['noteJitterDb'] = float(np.median(sd)); json.dump(p, open(FIT % name, 'w')); _cache.pop(name, None)
     return p['noteJitterDb']
+
+def stick_tick(p, rel_db):
+    """The stick's wood-on-metal tick (25 Nov): a ~1.5 ms burst in its own band (2-5 kHz on the ride), one fixed shape
+    per cymbal, louder for harder strokes. Its level is fitted so the strike stands out from the ring as on the takes."""
+    t = p.get('tick')
+    if not t: return None
+    k = int(t['ms'] / 1000 * SR); r = np.random.default_rng(t.get('seed', 777))
+    z = sosfiltfilt(butter(4, [t['lo'], t['hi']], 'band', fs=SR, output='sos'), np.pad(r.standard_normal(k), (k, k)))[k:2 * k + k]
+    z = z * np.hanning(len(z)) ; z /= np.sqrt(np.mean(z ** 2)) + 1e-12
+    return z * t['gain'] * 10 ** (rel_db * 1.2 / 20)
+
+def fit_tick(name, files, lo=2000.0, hi=5000.0, ms=1.5, seeds=range(6)):
+    """Set the tick's level so the model's strike burst (lo-hi, first 4 ms, over the ring 20-60 ms later) matches the takes'."""
+    PRE = 96
+    def burst(y):
+        z = sosfiltfilt(butter(4, [lo, hi], 'band', fs=SR, output='sos'), y)
+        return 10 * np.log10(np.mean(z[PRE:PRE + int(0.004 * SR)] ** 2)) - 10 * np.log10(np.mean(z[PRE + int(0.02 * SR):PRE + int(0.06 * SR)] ** 2))
+    re = []
+    for f in files:
+        x = sf.read(f)[0]; m = np.concatenate([np.zeros(PRE), x[:, 0] if x.ndim > 1 else x]); o = onset(m); re.append(m[o - PRE:o + int(0.3 * SR)])
+    target = np.mean([burst(y) for y in re])
+    p = load(name); glo, ghi = 0.0, 0.2
+    for _ in range(14):
+        g = (glo + ghi) / 2; p['tick'] = {'lo': lo, 'hi': hi, 'ms': ms, 'gain': g}; _cache[name] = p
+        got = np.mean([burst(np.concatenate([np.zeros(PRE), render(name, 0.8, seed=s, length=0.3)])) for s in seeds])
+        if got > target: ghi = g
+        else: glo = g
+    p['tick']['gain'] = (glo + ghi) / 2; json.dump(p, open(FIT % name, 'w')); _cache.pop(name, None)
+    real_pk = np.mean([20 * np.log10(np.abs(y).max()) for y in re])
+    mod_pk = np.mean([20 * np.log10(np.abs(render(name, 0.8, seed=s, length=0.3)).max()) for s in seeds])
+    return target, got, mod_pk - real_pk

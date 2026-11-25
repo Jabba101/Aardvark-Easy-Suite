@@ -1353,3 +1353,10 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   Balance (LEVEL, dB at a full stroke) and PAN are rough listening defaults only - the user mixes. kitdemo.py:
   8 bars at 100 bpm (rock on hats with ghosts, open hat choked by the pedal, tom fill; crash into a ride section with
   bell accents and hat pedal on 2 and 4, snare/tom fill; crash 20 + China + kick ending). Sent Kit_Demo.wav.
+- USER on Kit_Demo: OK unmixed, but "no obvious sound of the stick striking the ride - the cymbal tone is great but
+  there isn't any rhythmic accenting possible without a clean stick contact sound". Measured the strike burst
+  (band level, first 4 ms, over the ring 20-60 ms later): bow 2-5 kHz real +9.3 dB, model +5.5 (bell -0.1 vs -2.7);
+  higher bands fine. New cymbal.stick_tick: a 1.5 ms burst in its own band (2-5 kHz), one fixed shape per cymbal,
+  level x rel_db * 1.2 (accents tick harder); fit_tick sets its gain so the burst matches the takes. Bow and bell now
+  match exactly; strike peak within 0.4 dB; scores tip 0.8, bell 0.6. Tails untouched. Sent Ride_Accents.wav and
+  Kit_Demo_v2.wav. (Approved ride fits in fit/approved/ not yet updated - waiting for the user's ears.)
