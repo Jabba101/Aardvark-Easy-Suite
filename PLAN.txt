@@ -1549,3 +1549,4 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - 26 Nov 01:15 user's 0.5.3 log: stops after "strip: mix listener ok" - i.e. in desk.set / desk.prepare
   (ConsoleColour: plain exp / pow / sin / cos into biquads). Only systematic difference from the standalone Easy
   Strip (fine on the same PC): the kit target's /arch:AVX. 0.5.4 drops it (logs kept) to test that.
+- 26 Nov 02:00 user: 0.5.4 LOADS (no crash: /arch:AVX was it) but plays SILENT (MIDI file, keyboard, a sample). Log: all prepared, window, first block 1024 x 2 on the audio thread. 0.5.5 logs once a second while playing: MIDI in, notes, voices, each group's peak and gain, output peak, master, invalid (NaN/inf) values.

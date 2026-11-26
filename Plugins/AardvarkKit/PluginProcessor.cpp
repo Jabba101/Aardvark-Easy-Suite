@@ -343,6 +343,8 @@ void AardvarkKitProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::
         int at = std::min(m, int(std::lround(meta.samplePosition * ratio)));
         if (at > pos) { renderEngine(pos, at); pos = at; }
         curPos = pos;
+        ++dMidi; if (msg.isNoteOn()) ++dNotes;
+        if (dMidiShown < 8) { ++dMidiShown; KITLOG("midi: " + msg.getDescription() + " at " + juce::String(meta.samplePosition)); }
         if (msg.isNoteOn()) noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
     }
     renderEngine(pos, m);
@@ -383,6 +385,24 @@ void AardvarkKitProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::
         for (int i = 0; i < n; ++i) { L[i] = outL[size_t(i)]; R[i] = outR[size_t(i)]; }
     } else {
         interpL.process(double(m) / n, outL.data(), L, n); interpR.process(double(m) / n, outR.data(), R, n);
+    }
+    // (0.5.5 diagnostic: once a second while playing - notes in, each group's level, the output, anything invalid)
+    {
+        auto pk = [](const float* x, int k, bool& bad) { float p = 0; for (int i = 0; i < k; ++i) { if (!std::isfinite(x[i])) bad = true; else p = std::max(p, std::fabs(x[i])); } return p; };
+        bool bad = false;
+        for (size_t g = 0; g < groups.size(); ++g) dGroupPk[g] = std::max(dGroupPk[g], std::max(pk(groups[g].L.data(), m, bad), pk(groups[g].R.data(), m, bad)));
+        if (bad) dBadGroups = true;
+        bool badOut = false; dOutPk = std::max(dOutPk, std::max(pk(L, n, badOut), pk(R, n, badOut))); if (badOut) dBadOut = true;
+        dSamples += n;
+        if (dSamples >= int(hostRate)) {
+            juce::String g; for (size_t i = 0; i < groups.size(); ++i) g << groupLabel(int(i)) << " " << juce::String(juce::Decibels::gainToDecibels(dGroupPk[i], -200.f), 1) << " (gain " << juce::String(groups[i].g, 3) << ")  ";
+            int voices = 0; for (auto& kv : drums) for (auto& v : kv.second.v) voices += v.active ? 1 : 0;
+            KITLOG("play: midi " + juce::String(dMidi) + ", notes " + juce::String(dNotes) + ", drum voices " + juce::String(voices)
+                   + ", out peak " + juce::String(juce::Decibels::gainToDecibels(dOutPk, -200.f), 1) + " dB, master " + juce::String(masterG, 3)
+                   + ", m " + juce::String(m) + (dBadGroups ? ", INVALID IN GROUPS" : "") + (dBadOut ? ", INVALID OUT" : "") + (samplesOn ? "" : ", samples locked") + "\r\n      " + g);
+            dSamples = 0; dMidi = dNotes = 0; dOutPk = 0; dGroupPk.fill(0.f); dBadGroups = dBadOut = false;
+            if (++dSeconds > 600) dSeconds = 600;
+        }
     }
 }
 

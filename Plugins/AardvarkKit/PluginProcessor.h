@@ -114,6 +114,7 @@ private:
     int sampleMode(int ch) const;
 
     bool firstBlockLogged = false;
+    int dMidi = 0, dNotes = 0, dMidiShown = 0, dSamples = 0, dSeconds = 0; float dOutPk = 0; std::array<float, NUM_GROUPS> dGroupPk{}; bool dBadGroups = false, dBadOut = false;   // (0.5.5 diagnostic)
     int preparedBlock = 0;                                     // (the largest block the host said it would send)
     void processChunk(juce::AudioBuffer<float>&, juce::MidiBuffer&);
 
