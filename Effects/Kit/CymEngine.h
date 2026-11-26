@@ -133,10 +133,12 @@ struct Cymbal {
     // ---- a NYLON-TIPPED STICK (26 Nov 2026; no recordings - from how the tip differs from wood): the harder, smaller
     // tip is in contact for less time, so its strike is shorter and higher (a "tink", not wood's "tick") and it shakes
     // more of the cymbal's own top loose for a moment; the long ring is the same cymbal and stays as it was.
-    static constexpr float NYLON_LO = 4000.f, NYLON_HI = 11000.f, NYLON_MS = 0.8f;   // its tick: band and length (wood: 2-5 kHz, 1.5 ms)
-    static constexpr float NYLON_TICK_DB = 3.f;                                       // ... and a little more of it
-    static constexpr float NYLON_LIFT_DB = 4.f, NYLON_LIFT_S = 0.06f;                 // the top lifted at the stroke, fading
-    static constexpr float NYLON_LIFT_FROM = 3500.f, NYLON_LIFT_FULL = 7000.f;        // (from nothing at 3.5 kHz to all of it by 7 kHz)
+    // (0.7.1, user: "much stronger transient attack on the higher frequencies ... right now it just sounds like a wood
+    //  tip played a bit heavier" - so: a far louder, higher, shorter tink, and a bigger, quicker top lift)
+    static constexpr float NYLON_LO = 5000.f, NYLON_HI = 15000.f, NYLON_MS = 1.0f;   // its tick: band and length (wood: 2-5 kHz, 1.5 ms)
+    static constexpr float NYLON_TICK_DB = 14.f;                                      // ... and far more of it (0.7.0: +3)
+    static constexpr float NYLON_LIFT_DB = 9.f, NYLON_LIFT_S = 0.025f;                // the top lifted at the stroke, fading fast (0.7.0: 4 dB, 60 ms)
+    static constexpr float NYLON_LIFT_FROM = 3000.f, NYLON_LIFT_FULL = 6000.f;        // (from nothing at 3 kHz to all of it by 6 kHz)
     static float nylonLift(const WashBand& b, float tt) {
         const float centre = std::sqrt(std::max(b.lo, 1.f) * std::max(b.hi, 1.f));
         const float w = std::clamp(std::log2(centre / NYLON_LIFT_FROM) / std::log2(NYLON_LIFT_FULL / NYLON_LIFT_FROM), 0.f, 1.f);

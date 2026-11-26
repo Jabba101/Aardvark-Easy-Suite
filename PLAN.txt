@@ -1622,3 +1622,9 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - Parameter "sticktype" Wood / Nylon (saved in presets); window: WOOD / NYLON under RIDE STICK in MASTER.
 - Measured (ride bow, v 0.8, nylon - wood): 0-3 ms 2-4 kHz -7.3, 8-16 kHz +6.9; 3-30 ms 4-8k +2.5, 8-16k +3.2;
   0.1-0.3 s ~+0.3; 0.5-2 s 0.0. Strike peak +1.6 dB. Constants are by reasoning - tune by ear (user).
+- 26 Nov 17:48 user on 0.7.0 nylon: bell fine, but needs "a much stronger transient attack on the higher frequencies"
+  - "just sounds like a wood tip played a bit heavier".
+- 0.7.1: NYLON tick 5-15 kHz, 1.0 ms, +14 dB energy over wood (was 4-11 kHz, 0.8 ms, +3); lift 9 dB, 25 ms, 3 -> 6 kHz
+  (was 4 dB, 60 ms, 3.5 -> 7 kHz). Measured (ride bow v 0.8): 0-3 ms 8-16 kHz +16.7, 4-8 kHz +4.9; 3-30 ms +5;
+  ring unchanged from 0.1 s. Strike peak +10.8 dB over wood on the soloed ride (default groove's peak unchanged).
+  If peaks matter: RIDE STICK trims the strike. Possible next: a NYLON amount control.
