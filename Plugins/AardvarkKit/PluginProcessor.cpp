@@ -170,13 +170,13 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
             s.oh->anticipate(x0.data(), engineTime + curPos);
         }
     };
-    auto cym = [&](const char* name, const char* fit, bool open = false, bool chokes = false, bool stick = false) {
+    auto cym = [&](const char* name, const char* fit, bool open = false, bool chokes = false, bool stick = false, bool tipped = false) {
         auto it = cyms.find(name); if (it == cyms.end()) return;
         const int mode = sampleMode(it->second.ch);
         if (mode != SmpOff) playSample(it->second.ch, v, std::string(name) == "hats");   // (one hi-hat: a new hat sample cuts the last)
         if (mode == SmpReplace) return;
         if (const kit::CymFit* F = it->second.cym->fit(fit))
-            it->second.cym->hit(F, v, stick ? pStick->load() : 0.f, open, chokes, 0.f, stick && pStickType->load() > 0.5f);   // (the ride's tip: wood or nylon)
+            it->second.cym->hit(F, v, stick ? pStick->load() : 0.f, open, chokes, 0.f, tipped && pStickType->load() > 0.5f);   // (the bow's tip: wood or nylon)
     };
     switch (note) {
         case 36: drum("kick"); break;                 // Bass Drum 1: the synthetic beater
@@ -189,8 +189,8 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
         case 42: cym("hats", v >= 0.7f ? "HatEdge" : "HatTip", false, true); break;   // Closed Hi-Hat (harder = the stick's shoulder)
         case 44: cym("hats", "HatFoot", false, true); break;                          // Pedal Hi-Hat
         case 46: cym("hats", "HatOpen", true, false); break;                          // Open Hi-Hat
-        case 51: cym("ride", "RideMTip", false, false, true); break;                  // Ride Cymbal 1: the bow
-        case 53: cym("ride", "RideMBell", false, false, true); break;                 // Ride Bell
+        case 51: cym("ride", "RideMTip", false, false, true, true); break;            // Ride Cymbal 1: the bow (WOOD / NYLON tip)
+        case 53: cym("ride", "RideMBell", false, false, true); break;                 // Ride Bell (always the wood: played with the shoulder - user, 26 Nov)
         case 59: cym("ride", "RideMCrash"); break;                                    // Ride Cymbal 2: crashed
         case 49: cym("crash17", "CrashAC17"); break;  // Crash 1: A Custom 17"
         case 57: cym("crash18", "CrashAC18"); break;  // Crash 2: A Custom 18"

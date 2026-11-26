@@ -1628,3 +1628,7 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   (was 4 dB, 60 ms, 3.5 -> 7 kHz). Measured (ride bow v 0.8): 0-3 ms 8-16 kHz +16.7, 4-8 kHz +4.9; 3-30 ms +5;
   ring unchanged from 0.1 s. Strike peak +10.8 dB over wood on the soloed ride (default groove's peak unchanged).
   If peaks matter: RIDE STICK trims the strike. Possible next: a NYLON amount control.
+- 26 Nov 19:03 user on 0.7.1: "good progress"; bell must stay the original (plays the bell with the shoulder);
+  a few more dB of "tink", wash the same.
+- 0.7.2: WOOD / NYLON applies to the bow only (note 51); the bell (53) is always wood. NYLON_TICK_DB 14 -> 18.
+  Measured: bow 8-16 kHz 0-3 ms +18.7 dB over wood (was +16.7), 3-30 ms +5.5 (unchanged); bell identical.

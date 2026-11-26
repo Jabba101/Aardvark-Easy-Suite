@@ -136,7 +136,7 @@ struct Cymbal {
     // (0.7.1, user: "much stronger transient attack on the higher frequencies ... right now it just sounds like a wood
     //  tip played a bit heavier" - so: a far louder, higher, shorter tink, and a bigger, quicker top lift)
     static constexpr float NYLON_LO = 5000.f, NYLON_HI = 15000.f, NYLON_MS = 1.0f;   // its tick: band and length (wood: 2-5 kHz, 1.5 ms)
-    static constexpr float NYLON_TICK_DB = 14.f;                                      // ... and far more of it (0.7.0: +3)
+    static constexpr float NYLON_TICK_DB = 18.f;                                      // ... and far more of it (0.7.0: +3, 0.7.1: +14)
     static constexpr float NYLON_LIFT_DB = 9.f, NYLON_LIFT_S = 0.025f;                // the top lifted at the stroke, fading fast (0.7.0: 4 dB, 60 ms)
     static constexpr float NYLON_LIFT_FROM = 3000.f, NYLON_LIFT_FULL = 6000.f;        // (from nothing at 3 kHz to all of it by 6 kHz)
     static float nylonLift(const WashBand& b, float tt) {
