@@ -1648,3 +1648,4 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   second hand -1.0 dB at the peak, brightness spread 0.7 dB; FEEL 200 1.6 dB. Toms fill FEEL 150 vs off: 1.85 vs 1.1 dB
   peak spread within each tom, brightness 3.9 vs 2.4 dB. Kick triplets: brightness 1.6 dB spread, 2nd foot -1.1 dB.
 - Window: FEEL ring on the Kick, Snare and Toms group strips. Saved in presets.
+- 26 Nov 20:46 user: toms FEEL up to 500 %. 0.8.1: grp_toms_feel range 0-500 (kick / snare stay 0-300).

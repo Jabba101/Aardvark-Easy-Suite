@@ -57,7 +57,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_mute", 2}, name + " mute", false));
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_strip", 5}, name + " strip", false));
         if (g == AardvarkKitProcessor::GKick || g == AardvarkKitProcessor::GSnare || g == AardvarkKitProcessor::GToms)   // (0.8: how human it plays)
-            l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_feel", 8}, name + " feel", juce::NormalisableRange<float>(0.f, 300.f, 1.f),
+            l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_feel", 8}, name + " feel",
+                                                              juce::NormalisableRange<float>(0.f, g == AardvarkKitProcessor::GToms ? 500.f : 300.f, 1.f),   // (toms to 500 %: user, 26 Nov)
                                                               g == AardvarkKitProcessor::GToms ? 150.f : 100.f, juce::AudioParameterFloatAttributes().withLabel("%")));
         if (g == AardvarkKitProcessor::GOverheads) {
             l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_solo", 3}, name + " solo", false));
