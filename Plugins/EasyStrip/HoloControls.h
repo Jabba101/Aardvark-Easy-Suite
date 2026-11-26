@@ -117,6 +117,8 @@ namespace Holo
         Ring (juce::RangedAudioParameter&, const juce::String& title, Format, const juce::String& unit,
               Size = small, juce::Colour = Colours::cyan, bool showTitle = true);
 
+        float textScale = 1.0f;   // (its number and unit, larger: Aardvark Kit's mixer)
+
         /** The lit arc grows out from the middle (for settings where the middle changes nothing). */
         void setFromCentre (bool fromCentre)   { centred = fromCentre; repaint(); }
 
@@ -147,6 +149,7 @@ namespace Holo
         juce::Rectangle<float> getBarArea() const;
 
         bool showLabels = true;   // its name above and unit below
+        float valueFontSize = 17.0f;   // (the number at the line: bigger in Aardvark Kit's mixer)
 
     private:
         juce::Rectangle<float> getNumberArea() const override;

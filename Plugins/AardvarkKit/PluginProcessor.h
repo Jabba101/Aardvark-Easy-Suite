@@ -62,10 +62,16 @@ public:
     static const char* groupLabel(int g);
 
     // samples (message thread): load a file into a channel's slot (true if it worked), clear it, what's loaded
-    bool loadSample(int ch, const juce::File& f, juce::String* error = nullptr);
+    bool loadSample(int ch, const juce::File& f, juce::String* error = nullptr, bool turnOn = true);   // (turnOn: OFF -> LAYER)
     void clearSample(int ch);
     juce::String samplePath(int ch) const;
     std::function<void()> onSamplesChanged;                    // (the window refreshes its names)
+
+    // kit presets (message thread): the whole kit - every control, the samples by path, the group strips
+    static juce::File presetFolder();                          // Documents\Aardvark Kit\Presets
+    bool saveKitPreset(const juce::File&);
+    bool loadKitPreset(const juce::File&, juce::StringArray* missing = nullptr);
+    juce::String presetName;                                   // (the last preset saved or loaded; saved with the project)
 
     // levels for the window's meters (peaks since the window last looked: it takes them with exchange(0))
     struct Level { std::atomic<float> l{0}, r{0}; void feed(float a, float b) { if (a > l.load(std::memory_order_relaxed)) l.store(a, std::memory_order_relaxed); if (b > r.load(std::memory_order_relaxed)) r.store(b, std::memory_order_relaxed); } };
@@ -113,6 +119,8 @@ private:
     std::vector<SampleSlot> slots; std::array<SampleVoice, 64> svoices; juce::AudioFormatManager formats;
     juce::SpinLock sampleLock; bool samplesOn = false;          // (samplesOn: this block holds the lock)
     void setSample(int ch, std::unique_ptr<KitSample> s);      // (message thread)
+    juce::ValueTree makeState();
+    void applyState(const juce::ValueTree&, juce::StringArray* missing);
     void playSample(int ch, float v, bool chokeOthers);
     void renderSamples(int from, int to);
     int sampleMode(int ch) const;

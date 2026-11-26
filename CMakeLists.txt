@@ -485,7 +485,7 @@ add_easy_plugin(AardvarkKit
     INSTRUMENT
     NAME        "Aardvark Kit"
     CODE        Akit
-    VERSION     0.6.0
+    VERSION     0.6.1
     BUNDLE_ID   com.homestudio.aardvarkkit
     CATEGORIES  Instrument Drum
     SOURCES     Effects/Kit/KitEngine.h

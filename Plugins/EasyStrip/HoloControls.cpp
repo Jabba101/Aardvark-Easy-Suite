@@ -282,7 +282,7 @@ namespace Holo
         g.setColour (juce::Colour (0xffeaf4ff));
         g.fillEllipse (juce::Rectangle<float> (dotRadius * 2.0f, dotRadius * 2.0f).withCentre (dot));
 
-        float fontSize = size == large ? 28.0f : size == big ? 25.0f : size == small ? 16.0f : size == tiny ? 15.0f : 18.0f;
+        float fontSize = (size == large ? 28.0f : size == big ? 25.0f : size == small ? 16.0f : size == tiny ? 15.0f : 18.0f) * textScale;
         auto valueText = getValueText();
         if (format == Format::asText)
         {
@@ -394,7 +394,7 @@ namespace Holo
 
         // The value, at the line
         const auto numberArea = getNumberArea();
-        g.setFont (text (17.0f, 1));
+        g.setFont (text (valueFontSize, 1));
         g.setColour (juce::Colours::black.withAlpha (0.6f));
         g.drawText (getValueText(), numberArea.translated (0.0f, 1.0f), juce::Justification::centred, false);
         g.setColour (Colours::value);

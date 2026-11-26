@@ -373,23 +373,58 @@ void AardvarkKitProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::
     if (hi > 1.0f) outClipped.store(true, std::memory_order_relaxed);
 }
 
-void AardvarkKitProcessor::getStateInformation(juce::MemoryBlock& d) {
+// the whole kit as a tree: every control, the sample files (by path), each group's Easy Strip, the preset's name
+juce::ValueTree AardvarkKitProcessor::makeState() {
     auto st = params.copyState();
     for (size_t i = 0; i < CHANNELS.size(); ++i) st.setProperty(juce::String("smp_") + CHANNELS[i].id, samplePath(int(i)), nullptr);
-    for (int g = 0; g < NUM_GROUPS; ++g) { juce::MemoryBlock mb; strips[size_t(g)]->getStateInformation(mb); st.setProperty(juce::String("strip_") + GROUP_IDS[g], mb.toBase64Encoding(), nullptr); }   // (each group's Easy Strip)   // (the sample files: by path)
-    if (auto x = st.createXml()) copyXmlToBinary(*x, d);
+    for (int g = 0; g < NUM_GROUPS; ++g) { juce::MemoryBlock mb; strips[size_t(g)]->getStateInformation(mb); st.setProperty(juce::String("strip_") + GROUP_IDS[g], mb.toBase64Encoding(), nullptr); }
+    st.setProperty("presetName", presetName, nullptr);
+    return st;
 }
-void AardvarkKitProcessor::setStateInformation(const void* d, int n) {
-    auto x = getXmlFromBinary(d, n); if (!x) return;
-    auto st = juce::ValueTree::fromXml(*x); params.replaceState(st);
+
+// ... and back; missing: the sample files that couldn't be loaded (moved or renamed)
+void AardvarkKitProcessor::applyState(const juce::ValueTree& st, juce::StringArray* missing) {
+    params.replaceState(st);
     for (int g = 0; g < NUM_GROUPS; ++g) {
         juce::String b64 = st.getProperty(juce::String("strip_") + GROUP_IDS[g]).toString(); if (b64.isEmpty()) continue;
         juce::MemoryBlock mb; if (mb.fromBase64Encoding(b64)) strips[size_t(g)]->setStateInformation(mb.getData(), int(mb.getSize()));
     }
     for (size_t i = 0; i < CHANNELS.size(); ++i) {
         juce::String p = st.getProperty(juce::String("smp_") + CHANNELS[i].id).toString();
-        if (p.isEmpty()) clearSample(int(i)); else if (p != samplePath(int(i))) loadSample(int(i), juce::File(p));
+        if (p.isEmpty()) clearSample(int(i));
+        else if (p != samplePath(int(i)) && !loadSample(int(i), juce::File(p), nullptr, false)) {
+            clearSample(int(i)); if (missing) missing->add(juce::String(CHANNELS[i].label) + ": " + juce::File(p).getFileName());
+        }
     }
+    presetName = st.getProperty("presetName").toString();
+    if (onSamplesChanged) onSamplesChanged();
+}
+
+void AardvarkKitProcessor::getStateInformation(juce::MemoryBlock& d) {
+    if (auto x = makeState().createXml()) copyXmlToBinary(*x, d);
+}
+void AardvarkKitProcessor::setStateInformation(const void* d, int n) {
+    auto x = getXmlFromBinary(d, n); if (!x) return;
+    applyState(juce::ValueTree::fromXml(*x), nullptr);
+}
+
+// ---- kit presets: the whole kit in a file (Documents\Aardvark Kit\Presets\<name>.aardkit, readable XML) ----------
+juce::File AardvarkKitProcessor::presetFolder() {
+    auto f = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Aardvark Kit").getChildFile("Presets");
+    f.createDirectory(); return f;
+}
+bool AardvarkKitProcessor::saveKitPreset(const juce::File& f) {
+    const juce::String old = presetName; presetName = f.getFileNameWithoutExtension();
+    auto x = makeState().createXml();
+    if (!x || !x->writeTo(f)) { presetName = old; return false; }
+    return true;
+}
+bool AardvarkKitProcessor::loadKitPreset(const juce::File& f, juce::StringArray* missing) {
+    auto x = juce::XmlDocument::parse(f); if (!x) return false;
+    auto st = juce::ValueTree::fromXml(*x); if (!st.isValid() || st.getType() != params.state.getType()) return false;
+    st.setProperty("presetName", f.getFileNameWithoutExtension(), nullptr);
+    applyState(st, missing);
+    return true;
 }
 
 // ---- samples -------------------------------------------------------------------------------------------------
@@ -400,7 +435,7 @@ int AardvarkKitProcessor::sampleMode(int ch) const {
     return juce::jlimit(0, 2, int(sl.mode->load() + 0.5f));
 }
 
-bool AardvarkKitProcessor::loadSample(int ch, const juce::File& f, juce::String* error) {
+bool AardvarkKitProcessor::loadSample(int ch, const juce::File& f, juce::String* error, bool turnOn) {
     if (ch < 0 || ch >= int(slots.size())) return false;
     std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(f));
     if (!r) { if (error) *error = "Can't read " + f.getFileName() + " (WAV, AIFF or FLAC please)"; return false; }
@@ -422,7 +457,7 @@ bool AardvarkKitProcessor::loadSample(int ch, const juce::File& f, juce::String*
     smp->peak = pk;
     setSample(ch, std::move(smp));
     if (auto* p = params.getParameter(juce::String("ch_") + CHANNELS[size_t(ch)].id + "_smpmode"))
-        if (p->getValue() < 0.25f) p->setValueNotifyingHost(p->convertTo0to1(float(SmpLayer)));   // (loading turns it on, as a layer)
+        if (turnOn && p->getValue() < 0.25f) p->setValueNotifyingHost(p->convertTo0to1(float(SmpLayer)));   // (loading turns it on, as a layer)
     if (onSamplesChanged) onSamplesChanged();
     return true;
 }

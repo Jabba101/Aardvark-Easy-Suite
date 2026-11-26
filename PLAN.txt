@@ -1572,3 +1572,17 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - SAMPLES: rows - name, file, LOAD... / CLEAR, OFF / LAYER / REPLACE (Holo::Choice), level box (drag / type).
 - Processor: Level atomics (channels, groups, output: peaks since the window last took them), outHighest,
   outClipped. The host's plain control list is no longer shown (every control is in the window).
+
+== 26 Nov 2026: user - 0.6.0 "working well"; wants bigger text, and KIT PRESETS (mixer + samples used; samples stay
+   where they were) ==
+== 0.6.1 ==
+- Kit presets: Documents\Aardvark Kit\Presets\<name>.aardkit = the kit's whole state as readable XML (every control,
+  smp_<channel> sample paths, strip_<group> Easy Strip states, presetName). makeState() / applyState() shared with
+  the DAW project state. Header: < [name - click for the folder's list] > SAVE (file dialog, overwrite warning)
+  LOAD. Missing samples on load: the channel is cleared and the ticker lists them (SAMPLES NOT FOUND). Loading a
+  sample from a preset/project keeps its saved OFF/LAYER/REPLACE (loadSample turnOn=false).
+- Bigger text: channel names 17, buttons 17-18 (taller rows), fader numbers 20 (Holo::Bar::valueFontSize, new,
+  default 17), pan / width / stick rings Ring::small with Holo::Ring::textScale (new, default 1), samples page,
+  ticker 19-20. Easy Strip's own look unchanged (defaults).
+- Checked: save -> load into a fresh kit restores snare -7.5 dB, kick pan L40, kick sample + REPLACE, kick strip ON;
+  moving the sample file -> "Kick: boom44.wav" reported, channel cleared.
