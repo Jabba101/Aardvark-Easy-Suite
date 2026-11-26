@@ -169,21 +169,21 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
     auto drum = [&](const char* name) {
         auto it = drums.find(name); if (it == drums.end()) return;
         DrumSlot& s = it->second; const int mode = sampleMode(s.ch);
-        if (mode != SmpOff) playSample(s.ch, v, false);
+        const int grp = CHANNELS[size_t(s.ch)].group; const Playing& pl = PLAYING[grp];
+        StrokeFeel sf; if (vary) sf = nextStroke(grp);          // (0.8: FEEL and the hands - see PLAYING)
+        if (mode != SmpOff) {
+            // a sample stroke: its level varies with FEEL (0.5 dB spread at 100 %, within 2 spreads), the second hand softer
+            float extra = 0;
+            if (vary) { std::normal_distribution<float> nd(0.f, 1.f); extra = 0.5f * std::clamp(nd(rng), -2.f, 2.f) * sf.feel + (sf.hand ? pl.otherLevel * std::min(sf.feel, 1.5f) : 0.f); }
+            playSample(s.ch, v, false, extra);
+        }
         if (mode == SmpReplace) return;                        // (the sample instead of the model: its overheads too)
         float g = 1; const kit::Layer* L = kit.pick(*s.drum, v, g);
         kit::Human h;
         if (vary) {
-            // (0.8) FEEL, the hands (feet) and where the stick lands - see PLAYING in the header
-            const int grp = CHANNELS[size_t(s.ch)].group; GroupBus& G = groups[size_t(grp)];
-            const float feel = G.feel ? G.feel->load() / 100.f : 1.f;
-            const Playing& pl = PLAYING[grp];
-            h = kit::drawHuman(*L, rng, feel, pl.posDb);
-            const int64_t t = engineTime + curPos;
-            G.hand = (G.lastStroke >= 0 && t - G.lastStroke < int64_t(0.25 * kit::SR)) ? 1 - G.hand : 0;   // (fast: the other hand; else the leading one)
-            G.lastStroke = t;
-            if (G.hand == 1) {
-                const float k = std::min(feel, 1.5f);
+            h = kit::drawHuman(*L, rng, sf.feel, pl.posDb);
+            if (sf.hand == 1) {
+                const float k = std::min(sf.feel, 1.5f);
                 h.level += pl.otherLevel * k; h.tilt += pl.otherTilt * k; h.tick += pl.otherTick * k;
             }
         }
@@ -422,11 +422,14 @@ void AardvarkKitProcessor::applyState(const juce::ValueTree& st, juce::StringArr
         juce::MemoryBlock mb; if (mb.fromBase64Encoding(b64)) strips[size_t(g)]->setStateInformation(mb.getData(), int(mb.getSize()));
     }
     for (size_t i = 0; i < CHANNELS.size(); ++i) {
-        juce::String p = st.getProperty(juce::String("smp_") + CHANNELS[i].id).toString();
-        if (p.isEmpty()) clearSample(int(i));
-        else if (p != samplePath(int(i)) && !loadSample(int(i), juce::File(p), nullptr, false)) {
-            clearSample(int(i)); if (missing) missing->add(juce::String(CHANNELS[i].label) + ": " + juce::File(p).getFileName());
-        }
+        juce::String p = st.getProperty(juce::String("smp_") + CHANNELS[i].id).toString();   // (0.9: several, joined by |)
+        if (p.isEmpty()) { clearSample(int(i)); continue; }
+        if (p == samplePath(int(i))) continue;
+        juce::StringArray paths; paths.addTokens(p, "|", ""); paths.removeEmptyStrings();
+        juce::Array<juce::File> files; for (auto& x : paths) files.add(juce::File(x));
+        juce::StringArray problems;
+        if (!loadSamples(int(i), files, false, &problems, false)) clearSample(int(i));
+        if (missing) for (auto& pr : problems) missing->add(juce::String(CHANNELS[i].label) + ": " + pr);
     }
     presetName = st.getProperty("presetName").toString();
     if (onSamplesChanged) onSamplesChanged();
@@ -467,12 +470,23 @@ int AardvarkKitProcessor::sampleMode(int ch) const {
     return juce::jlimit(0, 2, int(sl.mode->load() + 0.5f));
 }
 
-bool AardvarkKitProcessor::loadSample(int ch, const juce::File& f, juce::String* error, bool turnOn) {
-    if (ch < 0 || ch >= int(slots.size())) return false;
+void SampleSet::build() {
+    std::sort(all.begin(), all.end(), [](const auto& x, const auto& y) { return x->peak < y->peak; });
+    layers.clear(); layerDb.clear(); last = -1;
+    for (int i = 0; i < int(all.size()); ++i) {
+        const float db = juce::Decibels::gainToDecibels(all[size_t(i)]->peak);
+        if (layers.empty() || db - juce::Decibels::gainToDecibels(all[size_t(layers.back().front())]->peak) > 1.5f) { layers.push_back({}); layerDb.push_back(0.f); }
+        layers.back().push_back(i);
+    }
+    for (size_t l = 0; l < layers.size(); ++l) { float sum = 0; for (int i : layers[l]) sum += juce::Decibels::gainToDecibels(all[size_t(i)]->peak); layerDb[l] = sum / float(layers[l].size()); }
+    maxDb = all.empty() ? 0.f : juce::Decibels::gainToDecibels(all.back()->peak);
+}
+
+std::unique_ptr<KitSample> AardvarkKitProcessor::readSample(const juce::File& f, juce::String* error) {
     std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(f));
-    if (!r) { if (error) *error = "Can't read " + f.getFileName() + " (WAV, AIFF or FLAC please)"; return false; }
+    if (!r) { if (error) *error = f.existsAsFile() ? "can't read " + f.getFileName() + " (WAV, AIFF or FLAC please)" : f.getFileName() + " not found"; return nullptr; }
     const double secs = double(r->lengthInSamples) / r->sampleRate;
-    if (secs > 30.0) { if (error) *error = f.getFileName() + " is longer than 30 seconds"; return false; }
+    if (secs > 30.0) { if (error) *error = f.getFileName() + " is longer than 30 seconds"; return nullptr; }
     juce::AudioBuffer<float> b(int(r->numChannels), int(r->lengthInSamples)); r->read(&b, 0, b.getNumSamples(), 0, true, true);
     // mono (you pan it in the mixer), then to the engine's 48 kHz
     std::vector<float> mono(size_t(b.getNumSamples()), 0.f);
@@ -485,17 +499,41 @@ bool AardvarkKitProcessor::loadSample(int ch, const juce::File& f, juce::String*
         smp->data.assign(size_t(out), 0.f); juce::LagrangeInterpolator li; li.process(ratio, mono.data(), smp->data.data(), out);
     }
     float pk = 0; for (float x : smp->data) pk = std::max(pk, std::fabs(x));
-    if (pk <= 0) { if (error) *error = f.getFileName() + " is silent"; return false; }
+    if (pk <= 0) { if (error) *error = f.getFileName() + " is silent"; return nullptr; }
     smp->peak = pk;
-    setSample(ch, std::move(smp));
-    if (auto* p = params.getParameter(juce::String("ch_") + CHANNELS[size_t(ch)].id + "_smpmode"))
-        if (turnOn && p->getValue() < 0.25f) p->setValueNotifyingHost(p->convertTo0to1(float(SmpLayer)));   // (loading turns it on, as a layer)
-    if (onSamplesChanged) onSamplesChanged();
-    return true;
+    return smp;
 }
 
-void AardvarkKitProcessor::setSample(int ch, std::unique_ptr<KitSample> s) {
-    std::unique_ptr<KitSample> old;
+bool AardvarkKitProcessor::loadSample(int ch, const juce::File& f, juce::String* error, bool turnOn) {
+    juce::StringArray problems; const bool ok = loadSamples(ch, {f}, false, &problems, turnOn);
+    if (!ok && error) *error = problems.joinIntoString(", ");
+    return ok;
+}
+
+bool AardvarkKitProcessor::loadSamples(int ch, const juce::Array<juce::File>& files, bool add, juce::StringArray* problems, bool turnOn) {
+    if (ch < 0 || ch >= int(slots.size())) return false;
+    auto set = std::make_unique<SampleSet>();
+    if (add) {   // (keep what's loaded: copies of it)
+        const juce::SpinLock::ScopedLockType l(sampleLock);
+        if (auto& cur = slots[size_t(ch)].active) for (auto& k : cur->all) set->all.push_back(std::make_unique<KitSample>(*k));
+    }
+    int loaded = 0;
+    for (auto& f : files) {
+        if (set->all.size() >= 64) { if (problems) problems->add("64 samples is the most a drum takes"); break; }
+        bool dup = false; for (auto& k : set->all) dup |= k->path == f.getFullPathName(); if (dup) continue;
+        juce::String err; if (auto smp = readSample(f, &err)) { set->all.push_back(std::move(smp)); ++loaded; } else if (problems) problems->add(err);
+    }
+    if (set->all.empty()) return false;
+    set->build();
+    setSample(ch, std::move(set));
+    if (loaded > 0) if (auto* p = params.getParameter(juce::String("ch_") + CHANNELS[size_t(ch)].id + "_smpmode"))
+        if (turnOn && p->getValue() < 0.25f) p->setValueNotifyingHost(p->convertTo0to1(float(SmpLayer)));   // (loading turns it on, as a layer)
+    if (onSamplesChanged) onSamplesChanged();
+    return loaded > 0 || add;
+}
+
+void AardvarkKitProcessor::setSample(int ch, std::unique_ptr<SampleSet> s) {
+    std::unique_ptr<SampleSet> old;
     {
         const juce::SpinLock::ScopedLockType l(sampleLock);      // (waits for the audio block in progress, at most)
         for (auto& v : svoices) if (v.ch == ch) v = SampleVoice{};
@@ -509,21 +547,49 @@ void AardvarkKitProcessor::clearSample(int ch) {
     if (onSamplesChanged) onSamplesChanged();
 }
 
-juce::String AardvarkKitProcessor::samplePath(int ch) const {
+juce::StringArray AardvarkKitProcessor::samplePaths(int ch) const {
     if (ch < 0 || ch >= int(slots.size())) return {};
     const juce::SpinLock::ScopedLockType l(const_cast<juce::SpinLock&>(sampleLock));
-    return slots[size_t(ch)].active ? slots[size_t(ch)].active->path : juce::String();
+    return slots[size_t(ch)].active ? slots[size_t(ch)].active->paths() : juce::StringArray();
+}
+juce::String AardvarkKitProcessor::samplePath(int ch) const { return samplePaths(ch).joinIntoString("|"); }
+
+juce::String AardvarkKitProcessor::sampleSummary(int ch) const {
+    const juce::SpinLock::ScopedLockType l(const_cast<juce::SpinLock&>(sampleLock));
+    const auto& set = slots[size_t(ch)].active; if (!set || set->all.empty()) return {};
+    if (set->all.size() == 1) return juce::File(set->all[0]->path).getFileName();
+    return juce::String(int(set->all.size())) + " samples, " + juce::String(int(set->layers.size())) + (set->layers.size() == 1 ? " strength" : " strengths")
+           + "  (" + juce::File(set->all.back()->path).getFileName() + " ...)";
 }
 
-void AardvarkKitProcessor::playSample(int ch, float v, bool chokeOthers) {
-    SampleSlot& sl = slots[size_t(ch)]; if (!sl.active) return;
-    const float g = sl.norm / sl.active->peak * juce::Decibels::decibelsToGain(sl.gainDb->load()) * v * v;   // (velocity: as the model's strokes, 40 log10 v dB)
+AardvarkKitProcessor::StrokeFeel AardvarkKitProcessor::nextStroke(int grp) {
+    GroupBus& G = groups[size_t(grp)]; StrokeFeel f;
+    f.feel = G.feel ? G.feel->load() / 100.f : 1.f;
+    const int64_t t = engineTime + curPos;
+    G.hand = (G.lastStroke >= 0 && t - G.lastStroke < int64_t(0.25 * kit::SR)) ? 1 - G.hand : 0;   // (fast: the other hand; else the leading one)
+    G.lastStroke = t; f.hand = G.hand;
+    return f;
+}
+
+void AardvarkKitProcessor::playSample(int ch, float v, bool chokeOthers, float extraDb) {
+    SampleSlot& sl = slots[size_t(ch)]; if (!sl.active || sl.active->all.empty()) return;
+    SampleSet& set = *sl.active;
+    // the strength: the one whose peak is nearest the asked-for level (as the model's layers: hardest + 40 log10 v dB)
+    const float want = set.maxDb + 40.f * std::log10(std::max(v, 1e-3f));
+    size_t li = 0; for (size_t l = 1; l < set.layers.size(); ++l) if (std::abs(set.layerDb[l] - want) < std::abs(set.layerDb[li] - want)) li = l;
+    // ... and one of its alternatives - never the one played last
+    const auto& layer = set.layers[li]; int pick = layer.front();
+    if (layer.size() > 1) { std::uniform_int_distribution<int> d(0, int(layer.size()) - 1); do pick = layer[size_t(d(rng))]; while (pick == set.last); }
+    set.last = pick;
+    const KitSample& k = *set.all[size_t(pick)];
+    // its level: the channel's full-stroke level at full velocity, then the remaining difference, the sample's level, FEEL
+    const float g = sl.norm * juce::Decibels::decibelsToGain(want - set.maxDb + sl.gainDb->load() + extraDb) / k.peak;
     for (auto& w : svoices) if (w.ch == ch && w.s && chokeOthers && w.fadeStep == 0) w.fadeStep = 1.f / (0.025f * float(kit::SR));
-    // a free voice, or fade out the oldest of this channel... simplest: the one furthest through
+    // a free voice, or the one furthest through
     SampleVoice* best = nullptr;
     for (auto& w : svoices) if (!w.s) { best = &w; break; }
     if (!best) { size_t far = 0; for (auto& w : svoices) if (w.pos >= far) { far = w.pos; best = &w; } }
-    *best = SampleVoice{}; best->s = sl.active.get(); best->ch = ch; best->gain = g;
+    *best = SampleVoice{}; best->s = &k; best->ch = ch; best->gain = g;
 }
 
 void AardvarkKitProcessor::renderSamples(int from, int to) {

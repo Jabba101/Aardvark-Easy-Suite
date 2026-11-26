@@ -1649,3 +1649,14 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   peak spread within each tom, brightness 3.9 vs 2.4 dB. Kick triplets: brightness 1.6 dB spread, 2nd foot -1.1 dB.
 - Window: FEEL ring on the Kick, Snare and Toms group strips. Saved in presets.
 - 26 Nov 20:46 user: toms FEEL up to 500 %. 0.8.1: grp_toms_feel range 0-500 (kick / snare stay 0-300).
+
+== 0.9.0 (2026-11-26): more from samples ==
+- Each drum/cymbal channel takes several files (LOAD: multi-select, replaces; ADD: adds; up to 64). SampleSet sorts them by peak:
+  files within 1.5 dB of the previous layer's quietest form one strength (alternatives), the rest separate strengths.
+- Velocity: want = loudest peak + 40 log10 v dB; nearest strength by mean peak; a random alternative, never the last one played;
+  gain = norm * 10^((want - maxDb + smpgain + extra)/20) / file peak  (loudest file at v=1 = old single-sample level).
+- Kick/snare/toms: FEEL + hands now on samples too (nextStroke() shared with the model): level spread 0.5 dB x FEEL (clamped 2 sigma),
+  second hand otherLevel x min(FEEL,1.5). Cymbals unchanged (hats still choke).
+- State/presets: smp_<id> = paths joined by "|" (single path = old projects, unchanged). Missing files are named, the rest load.
+- Tested (KitTest, 5 files at -24/-12/-12.8/-6/0 dB): v 1/.708/.5/.25 -> 0/-6/-12/-24 files, levels -10/-16/-22/-34 dB exactly;
+  the two -12 files alternate; project + preset round trip keep all 4 paths; a moved file reported, other 3 loaded.

@@ -35,6 +35,16 @@ struct KitStrip : public EasyStripAudioProcessor {
 // a loaded sample: mono, at the engine's 48 kHz
 struct KitSample { std::vector<float> data; float peak = 1; juce::String path; };
 
+// (0.9) a channel's samples: sorted by loudness into strengths - files within 1.5 dB of each other are alternatives
+// (round robin) for one strength. Velocity picks the strength as the model picks its layers.
+struct SampleSet {
+    std::vector<std::unique_ptr<KitSample>> all;          // (quietest first)
+    std::vector<std::vector<int>> layers; std::vector<float> layerDb;   // each strength: its samples, its peak (dB)
+    float maxDb = 0; int last = -1;                       // (the loudest peak; the sample played last - not again next)
+    void build();
+    juce::StringArray paths() const { juce::StringArray a; for (auto& k : all) a.add(k->path); return a; }
+};
+
 class AardvarkKitProcessor : public juce::AudioProcessor {
 public:
     AardvarkKitProcessor();
@@ -66,8 +76,12 @@ public:
 
     // samples (message thread): load a file into a channel's slot (true if it worked), clear it, what's loaded
     bool loadSample(int ch, const juce::File& f, juce::String* error = nullptr, bool turnOn = true);   // (turnOn: OFF -> LAYER)
+    // several at once (0.9); add: to what's loaded already. problems: files that couldn't be read. True if any loaded.
+    bool loadSamples(int ch, const juce::Array<juce::File>& files, bool add, juce::StringArray* problems = nullptr, bool turnOn = true);
     void clearSample(int ch);
-    juce::String samplePath(int ch) const;
+    juce::String samplePath(int ch) const;                     // (all of them, joined by |)
+    juce::StringArray samplePaths(int ch) const;
+    juce::String sampleSummary(int ch) const;                  // (one file's name, or "5 samples, 3 strengths")
     std::function<void()> onSamplesChanged;                    // (the window refreshes its names)
 
     // kit presets (message thread): the whole kit - every control, the samples by path, the group strips
@@ -118,14 +132,17 @@ private:
     int64_t engineTime = 0; int curPos = 0;                    // (engine samples since start; the block offset being played)
     kit::DrumVoice scratch; std::vector<float> x0;             // (a new stroke's start, worked out ahead for the overheads)
 
-    struct SampleSlot { std::unique_ptr<KitSample> active; std::atomic<float>* mode = nullptr; std::atomic<float>* gainDb = nullptr; float norm = 1; };
+    struct SampleSlot { std::unique_ptr<SampleSet> active; std::atomic<float>* mode = nullptr; std::atomic<float>* gainDb = nullptr; float norm = 1; };
     struct SampleVoice { const KitSample* s = nullptr; size_t pos = 0; float gain = 0, fade = 1, fadeStep = 0; int ch = -1; };
     std::vector<SampleSlot> slots; std::array<SampleVoice, 64> svoices; juce::AudioFormatManager formats;
     juce::SpinLock sampleLock; bool samplesOn = false;          // (samplesOn: this block holds the lock)
-    void setSample(int ch, std::unique_ptr<KitSample> s);      // (message thread)
+    void setSample(int ch, std::unique_ptr<SampleSet> s);      // (message thread)
+    std::unique_ptr<KitSample> readSample(const juce::File& f, juce::String* error);
     juce::ValueTree makeState();
     void applyState(const juce::ValueTree&, juce::StringArray* missing);
-    void playSample(int ch, float v, bool chokeOthers);
+    void playSample(int ch, float v, bool chokeOthers, float extraDb = 0.f);   // (extraDb: FEEL and the hands, 0.9)
+    struct StrokeFeel { float feel = 1; int hand = 0; };
+    StrokeFeel nextStroke(int group);                          // (which hand plays this stroke, and the group's FEEL)
     void renderSamples(int from, int to);
     int sampleMode(int ch) const;
 

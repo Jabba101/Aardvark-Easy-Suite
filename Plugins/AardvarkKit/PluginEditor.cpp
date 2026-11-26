@@ -233,7 +233,7 @@ struct AardvarkKitEditor::MixerPage : juce::Component {
 // ---- the SAMPLES page: a row per channel ---------------------------------------------------------------------------
 struct AardvarkKitEditor::SamplesPage : juce::Component {
     struct Row {
-        int ch = 0; juce::String label; Button load{"LOAD...", Colours::cyan}, clear{"CLEAR", Colours::warn};
+        int ch = 0; juce::String label; Button load{"LOAD...", Colours::cyan}, add{"ADD...", Colours::cyan}, clear{"CLEAR", Colours::warn};
         std::unique_ptr<Choice> mode; std::unique_ptr<NumberBox> level; juce::String file; juce::Rectangle<int> nameArea, fileArea;
     };
     AardvarkKitEditor& ed; AardvarkKitProcessor& proc; std::vector<std::unique_ptr<Row>> rows;
@@ -249,36 +249,42 @@ struct AardvarkKitEditor::SamplesPage : juce::Component {
             r->mode->segmentHeight = 28; r->mode->fontSize = 15.f;
             r->level = std::make_unique<NumberBox>(P(p, id + "_smpgain"), r->label + " sample level", Format::signedDb, "dB", t);
             const int ch = int(i);
-            r->load.onClick = [this, ch] { choose(ch); };
+            r->load.onClick = [this, ch] { choose(ch, false); };
+            r->add.onClick = [this, ch] { choose(ch, true); };
             r->clear.onClick = [this, ch] { proc.clearSample(ch); };
-            r->load.fontSize = r->clear.fontSize = 15.f;
-            for (juce::Component* x : std::initializer_list<juce::Component*>{&r->load, &r->clear, r->mode.get(), r->level.get()}) addAndMakeVisible(x);
+            r->load.fontSize = r->add.fontSize = r->clear.fontSize = 15.f;
+            for (juce::Component* x : std::initializer_list<juce::Component*>{&r->load, &r->add, &r->clear, r->mode.get(), r->level.get()}) addAndMakeVisible(x);
             rows.push_back(std::move(r));
         }
         lastFolder = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
         refresh();
     }
-    void choose(int ch) {
-        chooser = std::make_unique<juce::FileChooser>("Load a sample for " + juce::String(AardvarkKitProcessor::channelDefs()[size_t(ch)].label), lastFolder, "*.wav;*.aif;*.aiff;*.flac");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, ch](const juce::FileChooser& fc) {
-            auto f = fc.getResult(); if (f == juce::File()) return;
-            lastFolder = f.getParentDirectory(); juce::String err;
-            if (!proc.loadSample(ch, f, &err)) ed.setTicker("CAN'T LOAD", err, Colours::warn);
-            else ed.setTicker("LOADED", f.getFileName() + " on " + AardvarkKitProcessor::channelDefs()[size_t(ch)].label, Colours::selected);
+    // (0.9) pick one or several files (Ctrl / Shift-click); add: to those already loaded
+    void choose(int ch, bool add) {
+        const juce::String drum = AardvarkKitProcessor::channelDefs()[size_t(ch)].label;
+        chooser = std::make_unique<juce::FileChooser>((add ? "Add samples to " : "Load samples for ") + drum + " (Ctrl / Shift-click for several)", lastFolder, "*.wav;*.aif;*.aiff;*.flac");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+                             [this, ch, add, drum](const juce::FileChooser& fc) {
+            auto files = fc.getResults(); if (files.isEmpty()) return;
+            lastFolder = files[0].getParentDirectory(); juce::StringArray problems;
+            const bool ok = proc.loadSamples(ch, files, add, &problems);
+            if (!ok) ed.setTicker("CAN'T LOAD", problems.joinIntoString(",  "), Colours::warn);
+            else if (!problems.isEmpty()) ed.setTicker("SOME NOT LOADED", problems.joinIntoString(",  "), Colours::warn);
+            else ed.setTicker("LOADED", proc.sampleSummary(ch) + " on " + drum, Colours::selected);
         });
     }
     void refresh() {
         for (auto& r : rows) {
-            juce::String p = proc.samplePath(r->ch), f = p.isEmpty() ? juce::String("(none)") : juce::File(p).getFileName();
+            juce::String p = proc.samplePath(r->ch), f = p.isEmpty() ? juce::String("(none)") : proc.sampleSummary(r->ch);
             if (f != r->file) { r->file = f; r->clear.setEnabled(p.isNotEmpty()); repaint(); }
         }
     }
     void paint(juce::Graphics& g) override {
         drawModule(g, panel.toFloat(), Colours::cyan);
         g.setColour(Colours::dim); g.setFont(text(17.f, 0));
-        g.drawFittedText("Load a WAV, AIFF or FLAC onto a drum or cymbal. LAYER plays it with the modelled drum; REPLACE plays only the sample "
-                         "(and that drum leaves the overheads). It goes through the drum's own mixer channel, and velocity sets its level as for the model. "
-                         "Stereo files are made mono - pan them in the mixer.", help, juce::Justification::topLeft, 3);
+        g.drawFittedText("Load WAV, AIFF or FLAC files onto a drum or cymbal - several at once if you like: they're sorted by loudness into strengths "
+                         "(velocity picks one, as for the model) and alternatives that take turns. LAYER plays them with the modelled drum, REPLACE instead of it. "
+                         "On kick, snare and toms FEEL and the two hands apply to them too. Stereo files are made mono - pan them in the mixer.", help, juce::Justification::topLeft, 3);
         const auto& defs = AardvarkKitProcessor::channelDefs();
         for (auto& r : rows) {
             drawGlowText(g, r->label.toUpperCase(), r->nameArea.toFloat(), juce::Justification::centredLeft, text(19.f, 2), GROUP_TINT[defs[size_t(r->ch)].group], 0.4f);
@@ -294,11 +300,12 @@ struct AardvarkKitEditor::SamplesPage : juce::Component {
         for (auto& row : rows) {
             auto x = r.removeFromTop(rowH).reduced(0, 5);
             row->nameArea = x.removeFromLeft(140);
-            row->fileArea = x.removeFromLeft(560).withTrimmedRight(16);
+            row->fileArea = x.removeFromLeft(500).withTrimmedRight(16);
             x = x.withSizeKeepingCentre(x.getWidth(), 30);
             row->load.setBounds(x.removeFromLeft(100)); x.removeFromLeft(8);
+            row->add.setBounds(x.removeFromLeft(84)); x.removeFromLeft(8);
             row->clear.setBounds(x.removeFromLeft(90)); x.removeFromLeft(24);
-            row->mode->setBounds(x.removeFromLeft(300)); x.removeFromLeft(24);
+            row->mode->setBounds(x.removeFromLeft(300)); x.removeFromLeft(20);
             row->level->setBounds(x.removeFromLeft(130));
         }
     }
