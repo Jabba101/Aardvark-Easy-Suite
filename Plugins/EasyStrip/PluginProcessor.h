@@ -302,6 +302,7 @@ private:
         juce::RangedAudioParameter* stripBypass = nullptr;
         std::vector<float> ring;            // the sound going in, for while it's skipped (and warming up)
         bool skipped = false;
+        bool restedNoDelay = false;   // (resting with 0 delay: its ring wasn't kept - cleared if it starts needing one)
         int offFor = 0, warmUp = 0, fadeIn = 0;
     };
 

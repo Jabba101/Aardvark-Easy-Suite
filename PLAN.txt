@@ -1586,3 +1586,19 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   ticker 19-20. Easy Strip's own look unchanged (defaults).
 - Checked: save -> load into a fresh kit restores snare -7.5 dB, kick pan L40, kick sample + REPLACE, kick strip ON;
   moving the sample file -> "Kick: boom44.wav" reported, channel cleared.
+
+== 26 Nov 2026: user - presets work ("any visual changes can be done later"). 0.6.2 SPEED ==
+- Profile (callgrind, 3 s groove, all 5 strips ON, no modules): processing 2.33 G instr = overheads convolution
+  ~31 %, strips ~33 % (mostly copying every sample through each module's delay ring, even modules that are off),
+  drums + cymbals ~27 %.
+- Overheads: two-stage convolution (OhEngine StereoConvolver = head UniformConvolver 128-sample blocks on the
+  response's first 896 samples + tail UniformConvolver 1024-sample blocks from 896 on; the tail's FIFO stands in for
+  the offset). Same output, same 128 latency.
+- Easy Strip (benefits every Easy Strip): a resting module with 0 delay (9 of 15: EQ, Comp, Trans, Verb, Delay,
+  Tremolo, Wah, Flange, Filter) is no longer copied through its ring at all; if its delay changes while resting
+  the ring is cleared. Output identical.
+- ValveAmp's fixed-correction measurement cached per sample rate (static, mutex) - was redone by every Amp at load.
+- Result: processing 2.33 G -> 1.49 G (-36 %); renders identical to 0.3 / 0.5 within 24-bit rounding (4.8e-7) -
+  defaults, a strip ON, a strip's COMP on. Load 2.5 s -> 2.0 s here.
+- Further ideas if needed: drums/cymbal engine SIMD with runtime CPU dispatch (no /arch:AVX!), the strips' per-sample
+  meters (auto-gain listener, loudness, LEARN) only when needed.

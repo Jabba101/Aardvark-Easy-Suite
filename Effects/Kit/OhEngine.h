@@ -10,16 +10,16 @@
 
 namespace kit {
 
-// uniform partitioned FFT convolution, one input -> two outputs (L, R), with a BLOCK-sample input/output FIFO
-struct StereoConvolver {
-    static constexpr int BLOCK = 128, N = 2 * BLOCK;
+// uniform partitioned FFT convolution, one input -> two outputs (L, R), with a `block`-sample input/output FIFO
+struct UniformConvolver {
+    int BLOCK = 128, N = 256;
     int P = 0, head = 0, fill = 0, idleBlocks = 0; PFFFT_Setup* setup = nullptr;
     float *work = nullptr, *xin = nullptr, *acc = nullptr, *tmp = nullptr;
     std::vector<float*> HL, HR, X; std::vector<float> ovL, ovR, inBuf, outL, outR;   // outL/R: the block being read out
 
-    StereoConvolver() = default;
-    StereoConvolver(const StereoConvolver&) = delete;
-    ~StereoConvolver() { release(); }
+    UniformConvolver() = default;
+    UniformConvolver(const UniformConvolver&) = delete;
+    ~UniformConvolver() { release(); }
     void release() {
         for (auto* p : HL) pffft_aligned_free(p); for (auto* p : HR) pffft_aligned_free(p); for (auto* p : X) pffft_aligned_free(p);
         HL.clear(); HR.clear(); X.clear();
@@ -28,9 +28,10 @@ struct StereoConvolver {
         if (setup) pffft_destroy_setup(setup); setup = nullptr;
     }
     float* A() { float* p = (float*)pffft_aligned_malloc(N * sizeof(float)); std::fill(p, p + N, 0.f); return p; }
-    void init(const float* irL, const float* irR, int len) {
+    void init(const float* irL, const float* irR, int len, int block) {
         release();
-        P = (len + BLOCK - 1) / BLOCK; setup = pffft_new_setup(N, PFFFT_REAL);
+        BLOCK = block; N = 2 * block;
+        P = std::max(1, (len + BLOCK - 1) / BLOCK); setup = pffft_new_setup(N, PFFFT_REAL);
         work = A(); xin = A(); acc = A(); tmp = A();
         for (int p = 0; p < P; ++p) {
             for (int side = 0; side < 2; ++side) {
@@ -70,6 +71,24 @@ struct StereoConvolver {
         }
         head = (head + 1) % P;
         if (idleBlocks > P) { for (auto* x : X) std::fill(x, x + N, 0.f); std::fill(ovL.begin(), ovL.end(), 0.f); std::fill(ovR.begin(), ovR.end(), 0.f); }
+    }
+};
+
+// 0.6.2: two stages, same result. The response's start goes through 128-sample blocks (quick to react: this is what
+// sets the delay), its long tail through 1024-sample blocks (8x fewer, far cheaper per sample). The tail stage's own
+// FIFO delay (1024) stands in for where the tail starts, less the head's 128: so the tail takes the response from
+// sample 1024 - 128 = 896 on, and the two add up to exactly the single-stage result, still 128 samples late.
+struct StereoConvolver {
+    static constexpr int BLOCK = 128, TAIL_BLOCK = 1024, SPLIT = TAIL_BLOCK - BLOCK;
+    UniformConvolver head, tail; bool hasTail = false;
+    void init(const float* irL, const float* irR, int len) {
+        head.init(irL, irR, std::min(len, SPLIT), BLOCK);
+        hasTail = len > SPLIT;
+        if (hasTail) tail.init(irL + SPLIT, irR + SPLIT, len - SPLIT, TAIL_BLOCK);
+    }
+    void process(const float* in, float* L, float* R, int n, float gain) {
+        head.process(in, L, R, n, gain);
+        if (hasTail) tail.process(in, L, R, n, gain);
     }
 };
 

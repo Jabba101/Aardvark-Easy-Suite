@@ -586,10 +586,17 @@ void EasyStripAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             delayBefore += latency;
             const bool off = link.stripBypass->getValue() > 0.5f;
 
-            // Keep what goes in, for while it's skipped (or warming up)
-            for (int ch = 0; ch < channels; ++ch)
-                for (int i = 0; i < n; ++i)
-                    link.ring[(size_t) (ch * ringSize + ((writePos + i) & ringMask))] = main[ch][i];
+            // Keep what goes in, for while it's skipped (or warming up). (A module that is resting and adds no
+            // delay passes the sound straight through: nothing to keep, nothing to copy - it costs nothing at all.
+            // Its ring is written again from the block it wakes in, which is all a 0-delay warm-up reads.)
+            const bool restingNoDelay = link.skipped && off && latency == 0;
+            if (link.restedNoDelay && ! restingNoDelay && latency > 0)
+                std::fill (link.ring.begin(), link.ring.end(), 0.0f);   // (its delay changed while resting: no stale sound)
+            link.restedNoDelay = restingNoDelay;
+            if (! restingNoDelay)
+                for (int ch = 0; ch < channels; ++ch)
+                    for (int i = 0; i < n; ++i)
+                        link.ring[(size_t) (ch * ringSize + ((writePos + i) & ringMask))] = main[ch][i];
 
             link.offFor = off ? link.offFor + n : 0;
 
@@ -608,9 +615,10 @@ void EasyStripAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
             if (link.skipped)
             {
-                for (int ch = 0; ch < channels; ++ch)
-                    for (int i = 0; i < n; ++i)
-                        main[ch][i] = delayed (ch, i);
+                if (latency > 0)   // (0 delay: the sound is already what it would be)
+                    for (int ch = 0; ch < channels; ++ch)
+                        for (int i = 0; i < n; ++i)
+                            main[ch][i] = delayed (ch, i);
                 continue;
             }
 

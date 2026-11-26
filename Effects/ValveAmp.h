@@ -1,4 +1,6 @@
 #pragma once
+#include <map>
+#include <mutex>
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
@@ -357,6 +359,21 @@ private:
     // The fixed loudness correction for each DRIVE setting, measured once on
     // noise at -18 dBFS (RMS), the way the listener hears it.
     void measureFixedCorrections()
+    {
+        // (it depends only on the sample rate: measured once per rate and shared - every Easy Strip, and the five
+        //  inside Aardvark Kit, has an Amp, and each used to measure it again while loading)
+        static std::mutex cacheLock;
+        static std::map<double, std::array<float, 21>> cache;
+        {
+            const std::lock_guard<std::mutex> l (cacheLock);
+            if (auto it = cache.find (sampleRate); it != cache.end()) { fixedCorrection = it->second; return; }
+        }
+        measureFixedCorrectionsNow();
+        const std::lock_guard<std::mutex> l (cacheLock);
+        cache[sampleRate] = fixedCorrection;
+    }
+
+    void measureFixedCorrectionsNow()
     {
         juce::Random random (11);
         const int length = juce::jmax (4096, (int) (sampleRate * 0.25));
