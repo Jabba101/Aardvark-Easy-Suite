@@ -485,7 +485,7 @@ add_easy_plugin(AardvarkKit
     INSTRUMENT
     NAME        "Aardvark Kit"
     CODE        Akit
-    VERSION     0.5.3
+    VERSION     0.5.4
     BUNDLE_ID   com.homestudio.aardvarkkit
     CATEGORIES  Instrument Drum
     SOURCES     Effects/Kit/KitEngine.h
@@ -508,9 +508,8 @@ set_target_properties(KitData PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(AardvarkKit PRIVATE KitData pffft juce::juce_dsp StripFonts)
 target_compile_definitions(AardvarkKit PRIVATE EASY_STRIP_MODULE=1 EASY_STRIP_INSIDE_KIT=1)
 target_include_directories(AardvarkKit PRIVATE Plugins/EasyStrip)
-if(MSVC)
-    target_compile_options(AardvarkKit PRIVATE /arch:AVX)   # (the rings run far faster; any PC since 2011 has AVX)
-endif()
+# (0.5.4: no /arch:AVX any more - with the Easy Strip code built inside the kit, the user's i7-2600K crashed in the
+#  first strip's desk set-up - plain arithmetic - while the standalone Easy Strip, built without it, runs fine)
 
 # ---- DevTools: a tiny VST3 host for crash hunting (off unless asked for) ----
 option(EASY_DEVHOST "Build the plugin load test host" OFF)

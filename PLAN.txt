@@ -1546,3 +1546,6 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   44.1 kHz / 1024 -> the strips get 48 kHz / 1179), on the message thread. Same settings pass on Windows CI.
 - 0.5.3: finer log inside the kit's strips (STRIPLOG, EASY_STRIP_INSIDE_KIT only): stager, mix listener, desk,
   settings pushed, each module's layout + prepare, rings, gains, loudness, latency.
+- 26 Nov 01:15 user's 0.5.3 log: stops after "strip: mix listener ok" - i.e. in desk.set / desk.prepare
+  (ConsoleColour: plain exp / pow / sin / cos into biquads). Only systematic difference from the standalone Easy
+  Strip (fine on the same PC): the kit target's /arch:AVX. 0.5.4 drops it (logs kept) to test that.
