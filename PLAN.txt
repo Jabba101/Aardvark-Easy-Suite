@@ -1602,3 +1602,12 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   defaults, a strip ON, a strip's COMP on. Load 2.5 s -> 2.0 s here.
 - Further ideas if needed: drums/cymbal engine SIMD with runtime CPU dispatch (no /arch:AVX!), the strips' per-sample
   meters (auto-gain listener, loudness, LEARN) only when needed.
+
+== 26 Nov 2026 afternoon: user - 0.6.2 plays with no crackle, all strips ON and samples on every drum; export
+   clean (-2.6 dBFS peak). Original list complete. Parked: nylon-tip stick, fast double-pedal / tom variation,
+   multi-velocity samples + round robin, "model this sample", visual tweaks. ==
+- BUGS (user): (1) with a strip ON, after closing its window STRIP wouldn't bring it back; (2) ON couldn't be
+  switched off - the window's timer re-ticked it every 0.5 s while any module in the strip was on.
+- 0.6.3: strip windows are hidden on close and shown again by STRIP (kept until the kit's window closes; if the
+  strip somehow still has an active editor, its window is brought up); auto-ON only when the number of modules on
+  in a strip goes UP (and the strip isn't ON).

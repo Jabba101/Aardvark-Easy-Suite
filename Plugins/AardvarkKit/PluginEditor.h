@@ -43,5 +43,6 @@ private:
     bool showingValue = false;
     juce::TextEditor entry; std::function<void(const juce::String&)> onEntry;
     int page = 0, ticks = 0;
+    std::array<int, AardvarkKitProcessor::NUM_GROUPS> modulesOn{-1, -1, -1, -1, -1};   // (modules on in each strip, last look: -1 = not looked yet)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AardvarkKitEditor)
 };

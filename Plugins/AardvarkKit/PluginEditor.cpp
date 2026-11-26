@@ -372,8 +372,7 @@ struct AardvarkKitEditor::StripWindow : juce::DocumentWindow {
         setUsingNativeTitleBar(true); setContentOwned(e, true); setResizable(e->isResizable(), false);
         centreWithSize(getWidth(), getHeight()); setVisible(true);
     }
-    void closeButtonPressed() override { setVisible(false); if (onClose) onClose(); }
-    std::function<void()> onClose;
+    void closeButtonPressed() override { setVisible(false); }
 };
 
 // ---- the window ----------------------------------------------------------------------------------------------------
@@ -475,12 +474,16 @@ void AardvarkKitEditor::typeValue(juce::Component& owner, juce::Rectangle<int> a
 }
 
 void AardvarkKitEditor::openStrip(int g) {
+    // (0.6.3: closing a strip's window only hides it - STRIP shows the same window again; they go when this window does)
     auto& w = stripWindows[size_t(g)];
-    if (w) { w->setVisible(true); w->toFront(true); return; }
-    auto* e = proc.getStrip(g).createEditorAndMakeActive(); if (!e) return;
+    if (w) { w->setVisible(true); w->setMinimised(false); w->toFront(true); return; }
+    auto& strip = proc.getStrip(g);
+    if (auto* existing = strip.getActiveEditor()) {   // (a window of it still about, somehow: bring that one up)
+        if (auto* top = existing->getTopLevelComponent()) { top->setVisible(true); top->toFront(true); }
+        return;
+    }
+    auto* e = strip.createEditorAndMakeActive(); if (!e) return;
     w = std::make_unique<StripWindow>(juce::String("Aardvark Kit - ") + AardvarkKitProcessor::groupLabel(g) + " strip", e);
-    juce::Component::SafePointer<AardvarkKitEditor> self(this);
-    w->onClose = [self, g] { juce::MessageManager::callAsync([self, g] { if (self) self->stripWindows[size_t(g)].reset(); }); };
 }
 
 void AardvarkKitEditor::timerCallback() {
@@ -488,13 +491,15 @@ void AardvarkKitEditor::timerCallback() {
     if (page == 0) mixer->refresh(dt);
     if (++ticks % 15 == 0) {
         for (auto& c : mixer->channels) c->refreshSample();
-        // (a module switched on in a strip that isn't in yet: put it in)
+        // (a module just switched on in a strip that isn't in: put it in. Only at that moment - ON stays yours to
+        //  switch off again while modules are on: 0.6.3)
         for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) {
+            auto& st = proc.getStrip(g); int count = 0;
+            for (int m = 0; m < EasyStripAudioProcessor::numModules; ++m) count += st.isModuleOn(m) ? 1 : 0;
+            const bool moreOn = modulesOn[size_t(g)] >= 0 && count > modulesOn[size_t(g)];
+            modulesOn[size_t(g)] = count;
             auto* p = proc.params.getParameter(juce::String("grp_") + AardvarkKitProcessor::groupId(g) + "_strip");
-            if (!p || p->getValue() > 0.5f) continue;
-            auto& st = proc.getStrip(g); bool any = false;
-            for (int m = 0; m < EasyStripAudioProcessor::numModules; ++m) any |= st.isModuleOn(m);
-            if (any) { p->beginChangeGesture(); p->setValueNotifyingHost(1.f); p->endChangeGesture(); }
+            if (moreOn && p && p->getValue() < 0.5f) { p->beginChangeGesture(); p->setValueNotifyingHost(1.f); p->endChangeGesture(); }
         }
     }
 }
