@@ -1632,3 +1632,19 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   a few more dB of "tink", wash the same.
 - 0.7.2: WOOD / NYLON applies to the bow only (note 51); the bell (53) is always wood. NYLON_TICK_DB 14 -> 18.
   Measured: bow 8-16 kHz 0-3 ms +18.7 dB over wood (was +16.7), 3-30 ms +5.5 (unchanged); bell identical.
+
+== 26 Nov 2026 evening: user - nylon 0.7.2 "That's it, very nice" (processed bounce kit_test_07). Next: MORE
+   NATURAL PLAYING - snare as important as toms; toms a wider variance than the snare; natural, NOT sloppy ==
+== 0.8.0 ==
+- FEEL per group (grp_kick_feel / grp_snare_feel / grp_toms_feel, 0-300 %; defaults 100 / 100 / 150): scales the
+  measured per-stroke spreads (0 = machine). Every draw clamped to +-2 spreads (no wild strokes).
+- Hands / feet: strokes on a group < 0.25 s apart alternate (toms as one group; snare + side stick; both kick notes);
+  slower strokes = leading hand. Second hand/foot (PLAYING table): snare/toms level -0.4 dB, tilt -0.1 dB/oct,
+  tick -0.4 dB; kick -0.7 / -0.15 / -1.0; scaled by min(FEEL, 1.5). (First try -0.8/-0.2/-1.5: ~2 dB at the peak -
+  sounded like accents.)
+- Where the stick lands: Human::pos (spread posDb at FEEL 100: kick 0.5, snare 1.0, toms 1.5 dB) x modeWeight
+  (0 for rings within an octave of the lowest, 0.2-1 above, fixed per ring): + = further out, brighter overtones.
+- Measured (16ths at 120 bpm, v 0.8, close mic): snare FEEL 0 0.10 dB spread (machine); FEEL 100 peak spread 0.88 dB,
+  second hand -1.0 dB at the peak, brightness spread 0.7 dB; FEEL 200 1.6 dB. Toms fill FEEL 150 vs off: 1.85 vs 1.1 dB
+  peak spread within each tom, brightness 3.9 vs 2.4 dB. Kick triplets: brightness 1.6 dB spread, 2nd foot -1.1 dB.
+- Window: FEEL ring on the Kick, Snare and Toms group strips. Saved in presets.

@@ -17,6 +17,9 @@
 // mode), so each group waits for the slowest and the host is told the total. Each strip's settings are saved with
 // the project. A strip only runs while its group's STRIP switch is on: an Easy Strip delays the sound by all its
 // modules' delays (16 ms, even with every module off), so with every switch off the kit keeps its own 7.7 ms.
+// 0.8 NATURAL PLAYING: FEEL per group (kick, snare, toms; 0 = machine, 100 % = as measured from the takes), every
+// random draw kept within 2 spreads, two hands / feet alternating on fast strokes (the second consistently a touch
+// softer and darker), and where the stick lands (the higher rings' balance) varying per stroke.
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -96,6 +99,7 @@ private:
         std::atomic<float>* vol = nullptr; std::atomic<float>* mute = nullptr; float g = 0, t = 0; std::vector<float> L, R, dL, dR; int dPos = 0;   // dL/dR: the delay line (see 0.3)
         std::vector<float> cL, cR; int cPos = 0, cDelay = 0;    // after the strip: waits for the slowest strip (0.5)
         std::atomic<float>* stripOn = nullptr; bool wasOn = false;
+        std::atomic<float>* feel = nullptr; int64_t lastStroke = -1; int hand = 0;   // (0.8: FEEL, and which hand played last)
     };
     std::array<std::unique_ptr<KitStrip>, NUM_GROUPS> strips;
     int stripLatency = 0, reportedLatency = -1; double stripRate = 0; int stripBlock = 0;

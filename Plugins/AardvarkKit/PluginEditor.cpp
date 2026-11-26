@@ -8,7 +8,7 @@ constexpr int CH_W = 66, GROUP_W = 96, MASTER_W = 190, GAP = 14;
 
 const juce::Colour GROUP_TINT[AardvarkKitProcessor::NUM_GROUPS] = {Colours::amp, Colours::eq, Colours::gate, Colours::ds, Colours::delay};
 
-const char* HELP = "Drag a control up or down. Double-click its number to type one, anywhere else on it to reset. "
+const char* HELP = "Drag a control up or down. Double-click its number to type one, anywhere else on it to reset. FEEL: how human a group plays (0 = machine). "
                    "A group's STRIP opens its Easy Strip; ON puts it in (about 16 ms of delay, made up for by your DAW).";
 
 float toDb(float g) { return g > 1.0e-6f ? juce::Decibels::gainToDecibels(g) : -120.f; }
@@ -110,7 +110,7 @@ struct AardvarkKitEditor::GroupStrip : juce::Component {
     ThinMeter meter; Bar fader;
     Button mute{"MUTE", Colours::warn}, stripButton{"STRIP", Colours::cyan}, on{"ON", Colours::delayMode, Button::Style::power};
     ButtonLink muteLink, onLink;
-    std::unique_ptr<Button> solo; std::unique_ptr<ButtonLink> soloLink; std::unique_ptr<Ring> width;
+    std::unique_ptr<Button> solo; std::unique_ptr<ButtonLink> soloLink; std::unique_ptr<Ring> width, feel;
 
     GroupStrip(AardvarkKitEditor& e, AardvarkKitProcessor& p, int g)
         : ed(e), proc(p), group(g), tint(GROUP_TINT[g]),
@@ -125,6 +125,9 @@ struct AardvarkKitEditor::GroupStrip : juce::Component {
             soloLink = std::make_unique<ButtonLink>(P(p, id("_solo")), *solo);
             width = std::make_unique<Ring>(P(p, id("_width")), "WIDTH", Format::percent, "%", Ring::small, tint, true); width->textScale = 1.15f; addAndMakeVisible(*width);
         }
+        if (g == AardvarkKitProcessor::GKick || g == AardvarkKitProcessor::GSnare || g == AardvarkKitProcessor::GToms) {   // (0.8)
+            feel = std::make_unique<Ring>(P(p, id("_feel")), "FEEL", Format::percent, "%", Ring::small, tint, true); feel->textScale = 1.15f; addAndMakeVisible(*feel);
+        }
     }
     juce::String id(const char* suffix) const { return juce::String("grp_") + AardvarkKitProcessor::groupId(group) + suffix; }
     void paint(juce::Graphics& g) override {
@@ -138,6 +141,7 @@ struct AardvarkKitEditor::GroupStrip : juce::Component {
         if (solo) { auto b = row(30); mute.setBounds(b.removeFromLeft(b.getWidth() / 2).reduced(1, 0)); solo->setBounds(b.reduced(1, 0)); }
         else mute.setBounds(row(30));
         if (width) width->setBounds(row(width->getIdealHeight()).withSizeKeepingCentre(width->getIdealWidth(), width->getIdealHeight()));
+        if (feel) feel->setBounds(row(feel->getIdealHeight()).withSizeKeepingCentre(feel->getIdealWidth(), feel->getIdealHeight()));
         r.reduce(8, 0);
         meter.setBounds(r.removeFromLeft(14).reduced(0, 4)); r.removeFromLeft(4);
         fader.setBounds(r);

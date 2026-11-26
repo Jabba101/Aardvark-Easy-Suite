@@ -4,6 +4,7 @@
 // pulse), the stick's click (a ready-made waveform), the air push, and one stroke's measured variation.
 // No JUCE needed: the command-line checker (kitrender.cpp) and the plugin both use this file.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -95,7 +96,21 @@ struct Kit {
     }
 };
 
-struct Human { float level = 0, tilt = 0, wires = 0, tick = 0, glide = 0; };
+struct Human {
+    float level = 0, tilt = 0, wires = 0, tick = 0, glide = 0;
+    float pos = 0;      // (0.8: where the stick lands - moves the higher rings' balance, dB at full weight; see modeWeight)
+    uint32_t posSeed = 0;
+};
+
+// (0.8) how much a ring answers to where the stick lands: none for the lowest ring(s); for those an octave and more
+// above them 0.2-1 (each ring its own fixed amount). A stroke further out (pos > 0) wakes the overtones, one nearer
+// the centre (pos < 0) quiets them - the fundamental stays put.
+inline float modeWeight(const std::vector<float>& f, int k, uint32_t seed) {
+    float lo = 1e9f; for (float x : f) lo = std::min(lo, std::max(x, 20.f));
+    const float reach = std::clamp(std::log2(std::max(f[size_t(k)], 20.f) / lo), 0.f, 1.f);
+    uint32_t h = (uint32_t(k) + 1u) * 2654435761u ^ seed; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+    return reach * (0.2f + 0.8f * float(h % 10001u) / 10000.f);
+}
 
 // one stroke of one drum
 struct DrumVoice {
@@ -115,6 +130,7 @@ struct DrumVoice {
         for (int k = 0; k < nm; ++k) {
             float g = 1.f;
             if (h.tilt != 0.f) g *= std::pow(10.f, h.tilt * std::log2(std::max(L->f[k], 20.f) / 500.f) / 20.f);
+            if (h.pos != 0.f) g *= std::pow(10.f, h.pos * modeWeight(L->f, k, h.posSeed) / 20.f);
             // held at its contact-time strength during the stick contact, then decaying (as snare.render)
             amp0[k] = g * L->amp[k] * std::exp(-6.9078f * L->contact / L->t60[k]);
             dec[k] = std::exp(-6.9078f / (L->t60[k] * SR));
@@ -177,9 +193,13 @@ struct DrumVoice {
     }
 };
 
-inline Human drawHuman(const Layer& L, std::mt19937& rng) {
+// feel: 1 = the spreads measured from the takes, 0 = every stroke the same, more = more human. Each draw is kept within
+// 2 spreads (0.8: no odd wild stroke - natural, not sloppy). posDb: where-the-stick-lands spread at feel 1.
+inline Human drawHuman(const Layer& L, std::mt19937& rng, float feel = 1.f, float posDb = 0.f) {
     std::normal_distribution<float> nd(0.f, 1.f); Human h;
-    h.level = L.vary[0] * nd(rng); h.tilt = L.vary[1] * nd(rng); h.wires = L.vary[2] * nd(rng); h.tick = L.vary[3] * nd(rng); h.glide = L.vary[4] * nd(rng);
+    auto d = [&] { return std::clamp(nd(rng), -2.f, 2.f) * feel; };
+    h.level = L.vary[0] * d(); h.tilt = L.vary[1] * d(); h.wires = L.vary[2] * d(); h.tick = L.vary[3] * d(); h.glide = L.vary[4] * d();
+    h.pos = posDb * d(); h.posSeed = 0x9E3779B9u;   // (one fixed pattern per drum's rings; how far it leans changes per stroke)
     return h;
 }
 

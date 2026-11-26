@@ -19,6 +19,16 @@ const std::vector<AardvarkKitProcessor::ChannelDef> CHANNELS = {
     {"crash19", "Crash 19", AardvarkKitProcessor::GCymbals, -9, -0.35f},
     {"crash20", "Crash 20", AardvarkKitProcessor::GCymbals, -9, 0.6f},
     {"china", "China", AardvarkKitProcessor::GCymbals, -9, 0.75f}};
+// (0.8) PLAYING per group: where the stick lands (spread, dB at full weight, at FEEL 100 %), and the second hand's /
+// foot's consistent difference (the leading one is as measured): a touch softer, darker, a softer tick. Strokes on a
+// group less than 0.25 s apart alternate hands (toms as one: a fill across them alternates too).
+struct Playing { float posDb, otherLevel, otherTilt, otherTick; };
+const Playing PLAYING[] = {
+    {0.5f, -0.7f, -0.15f, -1.0f},  // kick: the double pedal's second beater
+    {1.0f, -0.4f, -0.10f, -0.4f},  // snare (and side stick)    (first try -0.8 / -0.2 / -1.5 dB: ~2 dB weaker at the
+    {1.5f, -0.4f, -0.10f, -0.4f},  // toms (wider: FEEL 150 %)   peak - an accent pattern, not two hands)
+    {0, 0, 0, 0}, {0, 0, 0, 0}};
+
 // which engine instrument plays through which channel
 struct Route { const char* engine; const char* channel; };
 const Route DRUM_ROUTES[] = {{"kick", "kick"}, {"kick_felt", "kick"}, {"snare", "snare"}, {"sidestick", "sidestick"},
@@ -46,6 +56,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
         l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_vol", 2}, name + " volume", juce::NormalisableRange<float>(-60.f, 12.f, 0.1f, 2.5f), 0.f, dB));
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_mute", 2}, name + " mute", false));
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_strip", 5}, name + " strip", false));
+        if (g == AardvarkKitProcessor::GKick || g == AardvarkKitProcessor::GSnare || g == AardvarkKitProcessor::GToms)   // (0.8: how human it plays)
+            l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_feel", 8}, name + " feel", juce::NormalisableRange<float>(0.f, 300.f, 1.f),
+                                                              g == AardvarkKitProcessor::GToms ? 150.f : 100.f, juce::AudioParameterFloatAttributes().withLabel("%")));
         if (g == AardvarkKitProcessor::GOverheads) {
             l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id + "_solo", 3}, name + " solo", false));
             l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_width", 3}, name + " width", juce::NormalisableRange<float>(0.f, 150.f, 1.f), 100.f, juce::AudioParameterFloatAttributes().withLabel("%")));
@@ -85,6 +98,7 @@ AardvarkKitProcessor::AardvarkKitProcessor()
         juce::String id = juce::String("grp_") + GROUP_IDS[g];
         groups[size_t(g)].vol = params.getRawParameterValue(id + "_vol"); groups[size_t(g)].mute = params.getRawParameterValue(id + "_mute");
         groups[size_t(g)].stripOn = params.getRawParameterValue(id + "_strip");
+        groups[size_t(g)].feel = params.getRawParameterValue(id + "_feel");   // (nullptr: cymbals, overheads)
     }
     formats.registerBasicFormats();
     // the group strips (a sidechain isn't used inside the kit)
@@ -157,7 +171,21 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
         if (mode != SmpOff) playSample(s.ch, v, false);
         if (mode == SmpReplace) return;                        // (the sample instead of the model: its overheads too)
         float g = 1; const kit::Layer* L = kit.pick(*s.drum, v, g);
-        kit::Human h = vary ? kit::drawHuman(*L, rng) : kit::Human{};
+        kit::Human h;
+        if (vary) {
+            // (0.8) FEEL, the hands (feet) and where the stick lands - see PLAYING in the header
+            const int grp = CHANNELS[size_t(s.ch)].group; GroupBus& G = groups[size_t(grp)];
+            const float feel = G.feel ? G.feel->load() / 100.f : 1.f;
+            const Playing& pl = PLAYING[grp];
+            h = kit::drawHuman(*L, rng, feel, pl.posDb);
+            const int64_t t = engineTime + curPos;
+            G.hand = (G.lastStroke >= 0 && t - G.lastStroke < int64_t(0.25 * kit::SR)) ? 1 - G.hand : 0;   // (fast: the other hand; else the leading one)
+            G.lastStroke = t;
+            if (G.hand == 1) {
+                const float k = std::min(feel, 1.5f);
+                h.level += pl.otherLevel * k; h.tilt += pl.otherTilt * k; h.tick += pl.otherTick * k;
+            }
+        }
         // a free voice, or the oldest
         int k = -1; for (int i = 0; i < VOICES; ++i) if (!s.v[size_t(i)].active) { k = i; break; }
         if (k < 0) { k = s.next; s.next = (s.next + 1) % VOICES; }
