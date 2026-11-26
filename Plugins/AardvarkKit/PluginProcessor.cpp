@@ -3,22 +3,6 @@
 #include "PluginEditor.h"
 #include <sstream>
 
-// ---- DIAGNOSTIC LOG (0.5.2, temporary): each start-up step, flushed to disk at once, so after a crash the last
-// line says where it stopped. Documents\Aardvark Kit log.txt
-void kitLog(const juce::String& what) {
-    static juce::CriticalSection lock; const juce::ScopedLock l(lock);
-    juce::File f = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Aardvark Kit log.txt");
-    f.getParentDirectory().createDirectory(); if (f.getSize() > 2000000) f.deleteFile();
-    juce::FileOutputStream os(f); if (!os.openedOk()) return;
-    os.writeText(juce::Time::getCurrentTime().toString(true, true, true, true) + "  [thread " + juce::String::toHexString((juce::pointer_sized_int) juce::Thread::getCurrentThreadId())
-                 + (juce::MessageManager::existsAndIsCurrentThread() ? ", message thread" : "") + "]  " + what + "\r\n", false, false, nullptr);
-    os.flush();
-}
-#define KITLOG(x) kitLog(x)
-#define KITTRY(step, code) do { KITLOG(juce::String("start: ") + step); try { code; } \
-    catch (const std::exception& e) { KITLOG(juce::String("EXCEPTION in ") + step + ": " + e.what()); throw; } \
-    catch (...) { KITLOG(juce::String("UNKNOWN EXCEPTION in ") + step); throw; } KITLOG(juce::String("done:  ") + step); } while (0)
-
 namespace {
 // listening balance (peak dB of a full stroke at 0 dB) and pan (-1 left .. +1 right, drummer's view)
 const std::vector<AardvarkKitProcessor::ChannelDef> CHANNELS = {
@@ -87,8 +71,7 @@ const char* AardvarkKitProcessor::groupLabel(int g) { return GROUP_LABELS[g]; }
 
 AardvarkKitProcessor::AardvarkKitProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      params(*this, nullptr, "AardvarkKit", (kitLog("===== Aardvark Kit " JucePlugin_VersionString " starting: making its controls"), makeLayout())) {
-    KITLOG("controls made");
+      params(*this, nullptr, "AardvarkKit", makeLayout()) {
     pVolume = params.getRawParameterValue("volume"); pStick = params.getRawParameterValue("stick"); pVary = params.getRawParameterValue("vary");
     channels.resize(CHANNELS.size());
     for (size_t i = 0; i < CHANNELS.size(); ++i) {
@@ -104,10 +87,10 @@ AardvarkKitProcessor::AardvarkKitProcessor()
     formats.registerBasicFormats();
     // the group strips (a sidechain isn't used inside the kit)
     for (int g = 0; g < NUM_GROUPS; ++g) {
-        KITTRY(juce::String("make strip ") + GROUP_LABELS[g], strips[size_t(g)] = std::make_unique<KitStrip>());
+        strips[size_t(g)] = std::make_unique<KitStrip>();
         auto& st = *strips[size_t(g)];
-        KITTRY("strip: sidechain off", if (auto* sc = st.getBus(true, 1)) sc->enable(false));
-        KITTRY("strip: name", TrackProperties tp; tp.name = juce::String("Kit ") + GROUP_LABELS[g]; st.updateTrackProperties(tp));
+        if (auto* sc = st.getBus(true, 1)) sc->enable(false);
+        TrackProperties tp; tp.name = juce::String("Kit ") + GROUP_LABELS[g]; st.updateTrackProperties(tp);
     }
     slots.resize(CHANNELS.size());
     for (size_t i = 0; i < CHANNELS.size(); ++i) {
@@ -116,12 +99,11 @@ AardvarkKitProcessor::AardvarkKitProcessor()
         sl.norm = std::pow(10.f, CHANNELS[i].levelDb / 20.f);    // (a full-velocity sample peaks where the model's full stroke does)
     }
     pOhSolo = params.getRawParameterValue("grp_overheads_solo"); pOhWidth = params.getRawParameterValue("grp_overheads_width");
-    KITTRY("load drums", std::istringstream in(std::string(KitData::kitdata_txt, size_t(KitData::kitdata_txtSize))); kit.load(in));
-    KITTRY("load cymbals", std::istringstream in(std::string(KitData::cymdata_txt, size_t(KitData::cymdata_txtSize))); cymbals.load(in));
-    KITTRY("load overheads", std::istringstream in(std::string(KitData::ohdata_txt, size_t(KitData::ohdata_txtSize))); oh.load(in, KitData::ohir_bin, size_t(KitData::ohir_binSize)));
+    { std::istringstream in(std::string(KitData::kitdata_txt, size_t(KitData::kitdata_txtSize))); kit.load(in); }
+    { std::istringstream in(std::string(KitData::cymdata_txt, size_t(KitData::cymdata_txtSize))); cymbals.load(in); }
+    { std::istringstream in(std::string(KitData::ohdata_txt, size_t(KitData::ohdata_txtSize))); oh.load(in, KitData::ohir_bin, size_t(KitData::ohir_binSize)); }
     setLatencySamples(oh.latency());
     if (const char* m = std::getenv("KIT_OH_MUTE")) { std::string ms = m; oh.muteConv = ms.find("conv") != std::string::npos; oh.muteNoise = ms.find("noise") != std::string::npos; }   // (the checker)
-    KITLOG("levels");
     int maxRings = 0; for (auto& kv : kit.drums) for (auto& l : kv.second.layers) maxRings = std::max(maxRings, int(l.f.size()));
     // each instrument scaled so a full stroke peaks at its channel's listening level (as kit.py)
     std::vector<float> tmp(static_cast<size_t>(kit::SR), 0.f);
@@ -145,7 +127,6 @@ AardvarkKitProcessor::AardvarkKitProcessor()
         s.gain = std::pow(10.f, CHANNELS[ch].levelDb / 20.f) / pk;
         s.cym->strokes.clear(); for (auto& o : s.cym->osc) o.amp = 0; std::fill(s.cym->washAmp.begin(), s.cym->washAmp.end(), 0.f);
     }
-    KITLOG("levels done");
     updateTargets();
     for (auto& c : channels) { c.gl = c.tl; c.gr = c.tr; }
     for (auto& g : groups) g.g = g.t;
@@ -153,7 +134,6 @@ AardvarkKitProcessor::AardvarkKitProcessor()
 }
 
 void AardvarkKitProcessor::prepareToPlay(double sampleRate, int maxBlock) {
-    KITLOG("prepareToPlay " + juce::String(sampleRate) + " Hz, " + juce::String(maxBlock) + " samples, outputs " + juce::String(getTotalNumOutputChannels()));
     hostRate = sampleRate; fracCarry = 0; interpL.reset(); interpR.reset(); preparedBlock = std::max(1, maxBlock);
     size_t m = size_t(std::ceil(maxBlock * kit::SR / sampleRate)) + 64;
     mono.assign(m, 0.f); outL.assign(m, 0.f); outR.assign(m, 0.f); ohNoise.assign(m, 0.f);
@@ -161,13 +141,9 @@ void AardvarkKitProcessor::prepareToPlay(double sampleRate, int maxBlock) {
     ohL.assign(m, 0.f); ohR.assign(m, 0.f);
     // the strips run on the group buses at the engine's rate
     stripRate = kit::SR; stripBlock = int(m);
-    for (auto& st : strips) {
-        KITTRY("strip channels", st->setPlayConfigDetails(2, 2, kit::SR, int(m)));
-        KITTRY("prepare a strip (" + juce::String(int(m)) + " samples)", st->prepareToPlay(kit::SR, int(m)));
-    }
+    for (auto& st : strips) { st->setPlayConfigDetails(2, 2, kit::SR, int(m)); st->prepareToPlay(kit::SR, int(m)); }
     for (auto& g : groups) { g.cL.assign(8192, 0.f); g.cR.assign(8192, 0.f); g.cPos = 0; }
-    reportedLatency = -1; alignStrips(0); firstBlockLogged = false;
-    KITLOG("prepareToPlay done, latency " + juce::String(getLatencySamples()));
+    reportedLatency = -1; alignStrips(0);
 }
 
 // General MIDI drum notes (remapping comes later)
@@ -312,7 +288,6 @@ void AardvarkKitProcessor::renderEngine(int from, int to) {
 
 void AardvarkKitProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
     const int n = buffer.getNumSamples();
-    if (!firstBlockLogged) { firstBlockLogged = true; KITLOG("first block: " + juce::String(n) + " samples, " + juce::String(buffer.getNumChannels()) + " channels"); }
     if (outL.empty() || preparedBlock <= 0 || buffer.getNumChannels() < 2) { buffer.clear(); return; }   // (not prepared yet)
     if (n <= preparedBlock) { processChunk(buffer, midi); return; }
     // a bigger block than the host said it would send: in pieces, each with its own notes
@@ -343,8 +318,6 @@ void AardvarkKitProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::
         int at = std::min(m, int(std::lround(meta.samplePosition * ratio)));
         if (at > pos) { renderEngine(pos, at); pos = at; }
         curPos = pos;
-        ++dMidi; if (msg.isNoteOn()) ++dNotes;
-        if (dMidiShown < 8) { ++dMidiShown; KITLOG("midi: " + msg.getDescription() + " at " + juce::String(meta.samplePosition)); }
         if (msg.isNoteOn()) noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
     }
     renderEngine(pos, m);
@@ -386,35 +359,15 @@ void AardvarkKitProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::
     } else {
         interpL.process(double(m) / n, outL.data(), L, n); interpR.process(double(m) / n, outR.data(), R, n);
     }
-    // (0.5.5 diagnostic: once a second while playing - notes in, each group's level, the output, anything invalid)
-    {
-        auto pk = [](const float* x, int k, bool& bad) { float p = 0; for (int i = 0; i < k; ++i) { if (!std::isfinite(x[i])) bad = true; else p = std::max(p, std::fabs(x[i])); } return p; };
-        bool bad = false;
-        for (size_t g = 0; g < groups.size(); ++g) dGroupPk[g] = std::max(dGroupPk[g], std::max(pk(groups[g].L.data(), m, bad), pk(groups[g].R.data(), m, bad)));
-        if (bad) dBadGroups = true;
-        bool badOut = false; dOutPk = std::max(dOutPk, std::max(pk(L, n, badOut), pk(R, n, badOut))); if (badOut) dBadOut = true;
-        dSamples += n;
-        if (dSamples >= int(hostRate)) {
-            juce::String g; for (size_t i = 0; i < groups.size(); ++i) g << groupLabel(int(i)) << " " << juce::String(juce::Decibels::gainToDecibels(dGroupPk[i], -200.f), 1) << " (gain " << juce::String(groups[i].g, 3) << ")  ";
-            int voices = 0; for (auto& kv : drums) for (auto& v : kv.second.v) voices += v.active ? 1 : 0;
-            KITLOG("play: midi " + juce::String(dMidi) + ", notes " + juce::String(dNotes) + ", drum voices " + juce::String(voices)
-                   + ", out peak " + juce::String(juce::Decibels::gainToDecibels(dOutPk, -200.f), 1) + " dB, master " + juce::String(masterG, 3)
-                   + ", m " + juce::String(m) + (dBadGroups ? ", INVALID IN GROUPS" : "") + (dBadOut ? ", INVALID OUT" : "") + (samplesOn ? "" : ", samples locked") + "\r\n      " + g);
-            dSamples = 0; dMidi = dNotes = 0; dOutPk = 0; dGroupPk.fill(0.f); dBadGroups = dBadOut = false;
-            if (++dSeconds > 600) dSeconds = 600;
-        }
-    }
 }
 
 void AardvarkKitProcessor::getStateInformation(juce::MemoryBlock& d) {
-    KITLOG("getState");
     auto st = params.copyState();
     for (size_t i = 0; i < CHANNELS.size(); ++i) st.setProperty(juce::String("smp_") + CHANNELS[i].id, samplePath(int(i)), nullptr);
     for (int g = 0; g < NUM_GROUPS; ++g) { juce::MemoryBlock mb; strips[size_t(g)]->getStateInformation(mb); st.setProperty(juce::String("strip_") + GROUP_IDS[g], mb.toBase64Encoding(), nullptr); }   // (each group's Easy Strip)   // (the sample files: by path)
     if (auto x = st.createXml()) copyXmlToBinary(*x, d);
 }
 void AardvarkKitProcessor::setStateInformation(const void* d, int n) {
-    KITLOG("setState, " + juce::String(n) + " bytes");
     auto x = getXmlFromBinary(d, n); if (!x) return;
     auto st = juce::ValueTree::fromXml(*x); params.replaceState(st);
     for (int g = 0; g < NUM_GROUPS; ++g) {
@@ -428,7 +381,7 @@ void AardvarkKitProcessor::setStateInformation(const void* d, int n) {
 }
 
 // ---- samples -------------------------------------------------------------------------------------------------
-juce::AudioProcessorEditor* AardvarkKitProcessor::createEditor() { juce::AudioProcessorEditor* e = nullptr; KITTRY("window", e = new AardvarkKitEditor(*this)); return e; }
+juce::AudioProcessorEditor* AardvarkKitProcessor::createEditor() { return new AardvarkKitEditor(*this); }
 
 int AardvarkKitProcessor::sampleMode(int ch) const {
     const SampleSlot& sl = slots[size_t(ch)]; if (!samplesOn || !sl.active) return SmpOff;

@@ -134,11 +134,8 @@ struct AardvarkKitEditor::StripsPage : public juce::Component, private juce::Tim
 
 // ---- the window ------------------------------------------------------------------------------------------------
 AardvarkKitEditor::AardvarkKitEditor(AardvarkKitProcessor& p) : AudioProcessorEditor(p), proc(p) {
-    kitLog("window: mixer page");
     mixer = std::make_unique<juce::GenericAudioProcessorEditor>(p);
-    kitLog("window: samples page");
     samples = std::make_unique<SamplesPage>(p);
-    kitLog("window: strips page");
     tabs.addTab("Mixer", BG, mixer.get(), false);
     tabs.addTab("Samples", BG, samples.get(), false);
     stripsPage = std::make_unique<StripsPage>(p);
@@ -148,10 +145,9 @@ AardvarkKitEditor::AardvarkKitEditor(AardvarkKitProcessor& p) : AudioProcessorEd
     proc.onSamplesChanged = [this] { juce::MessageManager::callAsync([sp = juce::Component::SafePointer<SamplesPage>(samples.get())] { if (sp) sp->refresh(); }); };
     setResizable(true, true); setResizeLimits(700, 450, 1600, 1000);
     setSize(820, 560);
-    kitLog("window: made");
 }
 
 AardvarkKitEditor::~AardvarkKitEditor() { proc.onSamplesChanged = nullptr; stripsPage.reset(); }
 
-void AardvarkKitEditor::paint(juce::Graphics& g) { static bool once = false; if (!once) { once = true; kitLog("window: first paint"); } g.fillAll(BG); }
+void AardvarkKitEditor::paint(juce::Graphics& g) { g.fillAll(BG); }
 void AardvarkKitEditor::resized() { tabs.setBounds(getLocalBounds()); }

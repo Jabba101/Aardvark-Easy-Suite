@@ -3,13 +3,6 @@
 #include "Parameters.h"
 #include "StripPresets.h"
 
-#if EASY_STRIP_INSIDE_KIT   // (Aardvark Kit's diagnostic start-up log - only in the kit's copy of the strip)
- void kitLog (const juce::String&);
- #define STRIPLOG(x) kitLog (juce::String ("    strip: ") + (x))
-#else
- #define STRIPLOG(x)
-#endif
-
 namespace
 {
     // Settings the strip shares out instead of copying per module
@@ -374,14 +367,10 @@ void EasyStripAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
 {
     const int block = juce::jmax (64, samplesPerBlock);
     channelsInUse = juce::jlimit (1, 2, getMainBusNumInputChannels());
-    STRIPLOG ("prepare " + juce::String (sampleRate) + " Hz, block " + juce::String (block) + ", channels " + juce::String (channelsInUse));
     stager.prepare (sampleRate);
-    STRIPLOG ("stager ok");
     mixListener.prepare (sampleRate);
-    STRIPLOG ("mix listener ok");
     desk.set (juce::roundToInt (deskValue->load()), juce::roundToInt (deskDriveValue->load()));
     desk.prepare (sampleRate);
-    STRIPLOG ("desk ok");
     mixRound = -1;
     const auto mainSet = channelsInUse == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo();
 
@@ -391,12 +380,9 @@ void EasyStripAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
             link->last.store (-1.0f);
     lastOversampling = -1.0f;
     pushSettings();
-    STRIPLOG ("settings pushed");
 
-    int moduleNumber = 0; juce::ignoreUnused (moduleNumber);
     for (auto* module : all)
     {
-        { const char* nm = moduleNumber < numModules ? StripModules::names[moduleNumber] : "extra"; ++moduleNumber; STRIPLOG (juce::String ("module ") + nm); juce::ignoreUnused (nm); }
         auto layout = module->getBusesLayout();
         layout.inputBuses.getReference (0) = mainSet;
         layout.outputBuses.getReference (0) = mainSet;
@@ -406,9 +392,7 @@ void EasyStripAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
         module->setBusesLayout (layout);
         module->setNonRealtime (isNonRealtime());
         module->setRateAndBufferSizeDetails (sampleRate, block);
-        STRIPLOG ("  layout set");
         module->prepareToPlay (sampleRate, block);
-        STRIPLOG ("  prepared");
     }
 
     ringSize = 1;
@@ -425,7 +409,6 @@ void EasyStripAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
         module.fadeIn = fadeLength;
     }
 
-    STRIPLOG ("rings ok");
     dryRing.setSize (2, ringSize);
     dryRing.clear();
     sidechain.setSize (2, block);
@@ -449,15 +432,12 @@ void EasyStripAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     autoGainSmoothed.reset (sampleRate, 0.05);
     autoGainSmoothed.setCurrentAndTargetValue (1.0f);
 
-    STRIPLOG ("gains ok");
     loudness.prepare (sampleRate);
-    STRIPLOG ("loudness ok");
     inputPeak.store (0.0f);
     outputPeak.store (0.0f);
 
     reportedLatency = totalLatency();
     setLatencySamples (reportedLatency);
-    STRIPLOG ("latency " + juce::String (reportedLatency));
 }
 
 void EasyStripAudioProcessor::reset()

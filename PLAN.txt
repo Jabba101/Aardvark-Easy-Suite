@@ -1550,3 +1550,10 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   (ConsoleColour: plain exp / pow / sin / cos into biquads). Only systematic difference from the standalone Easy
   Strip (fine on the same PC): the kit target's /arch:AVX. 0.5.4 drops it (logs kept) to test that.
 - 26 Nov 02:00 user: 0.5.4 LOADS (no crash: /arch:AVX was it) but plays SILENT (MIDI file, keyboard, a sample). Log: all prepared, window, first block 1024 x 2 on the audio thread. 0.5.5 logs once a second while playing: MIDI in, notes, voices, each group's peak and gain, output peak, master, invalid (NaN/inf) values.
+- 26 Nov 02:48 user: 0.5.5 WORKS - audio from MIDI and samples, all Easy Strips working, "occasionally sluggish"
+  (better after resting 20-30 s). 0.5.4's silence not explained by the code (0.5.5 changed nothing in the sound;
+  the log shows sound produced) - probably on the Samplitude side; watch for it.
+  CAUSE OF THE CRASH: /arch:AVX on the kit target (code built into the kit with it crashed the i7-2600K in plain
+  math - Easy Strip's desk set-up - though dumpbin found no AVX2/FMA; don't use /arch:AVX in any plugin).
+- 0.5.6: all diagnostic logging removed (it wrote to disk from the audio thread every second - likely the
+  sluggishness); fixes kept (no /arch:AVX, silent before prepare, oversized blocks in pieces).
