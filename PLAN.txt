@@ -1542,3 +1542,7 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - 0.5.2 = DIAGNOSTIC build: Documents\Aardvark Kit log.txt, one flushed line per start-up step (controls, each
   strip made / sidechain off / named, drums / cymbals / overheads loaded, levels, prepare + each strip, first block,
   get/setState, window pages, first paint), C++ exceptions logged by step. Remove the log once found.
+- 26 Nov 00:22 user's 0.5.2 log: stops at "start: prepare a strip" - the FIRST strip's prepareToPlay (Samplitude
+  44.1 kHz / 1024 -> the strips get 48 kHz / 1179), on the message thread. Same settings pass on Windows CI.
+- 0.5.3: finer log inside the kit's strips (STRIPLOG, EASY_STRIP_INSIDE_KIT only): stager, mix listener, desk,
+  settings pushed, each module's layout + prepare, rings, gains, loudness, latency.

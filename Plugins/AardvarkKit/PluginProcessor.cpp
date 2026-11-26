@@ -161,7 +161,10 @@ void AardvarkKitProcessor::prepareToPlay(double sampleRate, int maxBlock) {
     ohL.assign(m, 0.f); ohR.assign(m, 0.f);
     // the strips run on the group buses at the engine's rate
     stripRate = kit::SR; stripBlock = int(m);
-    for (auto& st : strips) { KITTRY("prepare a strip", st->setPlayConfigDetails(2, 2, kit::SR, int(m)); st->prepareToPlay(kit::SR, int(m))); }
+    for (auto& st : strips) {
+        KITTRY("strip channels", st->setPlayConfigDetails(2, 2, kit::SR, int(m)));
+        KITTRY("prepare a strip (" + juce::String(int(m)) + " samples)", st->prepareToPlay(kit::SR, int(m)));
+    }
     for (auto& g : groups) { g.cL.assign(8192, 0.f); g.cR.assign(8192, 0.f); g.cPos = 0; }
     reportedLatency = -1; alignStrips(0); firstBlockLogged = false;
     KITLOG("prepareToPlay done, latency " + juce::String(getLatencySamples()));
