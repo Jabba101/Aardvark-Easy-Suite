@@ -67,6 +67,12 @@ public:
     juce::String samplePath(int ch) const;
     std::function<void()> onSamplesChanged;                    // (the window refreshes its names)
 
+    // levels for the window's meters (peaks since the window last looked: it takes them with exchange(0))
+    struct Level { std::atomic<float> l{0}, r{0}; void feed(float a, float b) { if (a > l.load(std::memory_order_relaxed)) l.store(a, std::memory_order_relaxed); if (b > r.load(std::memory_order_relaxed)) r.store(b, std::memory_order_relaxed); } };
+    std::array<Level, 13> chLevel; std::array<Level, NUM_GROUPS> groupLevel; Level outLevel;
+    std::atomic<float> outHighest{0};                          // (the loudest output peak since CLIP was last cleared)
+    std::atomic<bool> outClipped{false};                       // (the output went over 0 dBFS: lit until cleared)
+
     // each group's Easy Strip (for the window: open its own window)
     EasyStripAudioProcessor& getStrip(int g) { return *strips[size_t(g)]; }
     enum SampleMode { SmpOff, SmpLayer, SmpReplace };

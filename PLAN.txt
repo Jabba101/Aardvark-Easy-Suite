@@ -1557,3 +1557,18 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
   math - Easy Strip's desk set-up - though dumpbin found no AVX2/FMA; don't use /arch:AVX in any plugin).
 - 0.5.6: all diagnostic logging removed (it wrote to disk from the audio thread every second - likely the
   sluggishness); fixes kept (no /arch:AVX, silent before prepare, oversized blocks in pieces).
+
+== 26 Nov 2026: user - 0.5.6 stable; crackle with all 5 strips on at Samplitude's buffer (old PC; export is fine).
+   Speed work (cheaper overheads, measure strips) offered for after the window. User: "window and meter next". ==
+
+== 0.6.0 THE FULL WINDOW (HOLOGRAM look, reusing Easy Strip's Holo controls) ==
+- 1710 x 760 at 100%, resizable (fixed aspect, 50-200 %). Header: AARDVARK KIT, version, MIXER / SAMPLES pages.
+  Ticker at the bottom (Holo::Host: values while dragging, typing box on double-click).
+- MIXER: a framed block per group (tints: kick amp-gold, snare teal, toms green, cymbals lilac, overheads blue):
+  channel strips (name, thin L/R meter post fader+pan, fader Bar, pan Ring, M / S, "+ SAMPLE" / "SAMPLE" tag)
+  then the group strip (meter post strip+fader, fader, MUTE, STRIP opens the Easy Strip window, ON); OVERHEADS
+  also SOLO + WIDTH. MASTER: volume Bar, BigMeter OUTPUT, PEAK / CLIP button (loudest peak since cleared; red
+  CLIP when over 0 dBFS; click clears), RIDE STICK ring, VARIATION.
+- SAMPLES: rows - name, file, LOAD... / CLEAR, OFF / LAYER / REPLACE (Holo::Choice), level box (drag / type).
+- Processor: Level atomics (channels, groups, output: peaks since the window last took them), outHighest,
+  outClipped. The host's plain control list is no longer shown (every control is in the window).

@@ -1,114 +1,422 @@
 #include "PluginEditor.h"
 
+using namespace Holo;
+
 namespace {
-const juce::Colour BG(0xff1d1f23), ROW(0xff262a30), TEXT(0xffe6e6e6), DIM(0xff9aa0a8), ACCENT(0xffe0a040);
+constexpr int W = 1710, H = 760;                 // (the window at 100%)
+constexpr int CH_W = 66, GROUP_W = 96, MASTER_W = 190, GAP = 14;
+
+const juce::Colour GROUP_TINT[AardvarkKitProcessor::NUM_GROUPS] = {Colours::amp, Colours::eq, Colours::gate, Colours::ds, Colours::delay};
+
+const char* HELP = "Drag a control up or down. Double-click its number to type one, anywhere else on it to reset. "
+                   "A group's STRIP opens its Easy Strip; ON puts it in (about 16 ms of delay, made up for by your DAW).";
+
+float toDb(float g) { return g > 1.0e-6f ? juce::Decibels::gainToDecibels(g) : -120.f; }
+
+juce::RangedAudioParameter& P(AardvarkKitProcessor& p, const juce::String& id) {
+    auto* r = dynamic_cast<juce::RangedAudioParameter*>(p.params.getParameter(id)); jassert(r != nullptr); return *r;
 }
 
-// ---- the Samples tab: one row per channel ----------------------------------------------------------------------
-struct AardvarkKitEditor::SamplesPage : public juce::Component {
-    struct Row {
-        juce::Label name, file; juce::TextButton load{"Load..."}, clear{"Clear"}; juce::ComboBox mode; juce::Slider level;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAtt;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> levelAtt;
-    };
-    AardvarkKitProcessor& proc; std::vector<std::unique_ptr<Row>> rows; juce::Label help, header[4];
-    std::unique_ptr<juce::FileChooser> chooser; juce::File lastFolder;
+// a thin two-bar meter: -60 dB at the bottom, +6 at the top, 0 marked; falls back at 20 dB a second
+struct ThinMeter : juce::Component {
+    float shown[2] = {-120.f, -120.f}; juce::Colour tint = Colours::cyan;
+    ThinMeter() { setInterceptsMouseClicks(false, false); }
+    static float pos(float db) { return 1.f - juce::jlimit(0.f, 1.f, (db + 60.f) / 66.f); }
+    void set(float l, float r, float dt) {
+        float in[2] = {l, r}; bool changed = false;
+        for (int c = 0; c < 2; ++c) { float v = std::max(in[c], shown[c] - 20.f * dt); if (std::abs(v - shown[c]) > 0.05f) changed = true; shown[c] = v; }
+        if (changed) repaint();
+    }
+    void paint(juce::Graphics& g) override {
+        auto r = getLocalBounds().toFloat(); const float bw = (r.getWidth() - 2.f) / 2.f;
+        for (int c = 0; c < 2; ++c) {
+            auto b = juce::Rectangle<float>(r.getX() + c * (bw + 2.f), r.getY(), bw, r.getHeight());
+            g.setColour(juce::Colour(0xff0a1826)); g.fillRect(b);
+            const float top = b.getY() + b.getHeight() * pos(shown[c]);
+            if (top < b.getBottom()) {
+                const float zero = b.getY() + b.getHeight() * pos(0.f);
+                g.setGradientFill(juce::ColourGradient(tint.withAlpha(0.9f), 0, b.getBottom(), tint.brighter(0.4f), 0, b.getY(), false));
+                g.fillRect(b.withTop(std::max(top, zero)));
+                if (top < zero) { g.setColour(Colours::warn); g.fillRect(b.withTop(top).withBottom(zero)); }
+            }
+        }
+        g.setColour(Colours::ink.withAlpha(0.35f)); g.fillRect(r.getX(), r.getY() + r.getHeight() * pos(0.f), r.getWidth(), 1.f);
+    }
+};
 
-    explicit SamplesPage(AardvarkKitProcessor& p) : proc(p) {
-        help.setText("Load a WAV, AIFF or FLAC onto a drum or cymbal. Layer plays it with the modelled drum; Replace plays only "
-                     "the sample (and that drum leaves the overheads too). It goes through the drum's own mixer channel. "
-                     "Stereo files are made mono - pan them in the mixer.", juce::dontSendNotification);
-        help.setColour(juce::Label::textColourId, DIM); help.setJustificationType(juce::Justification::topLeft); addAndMakeVisible(help);
-        const char* hd[] = {"Channel", "Sample", "Use", "Level"};
-        for (int i = 0; i < 4; ++i) { header[i].setText(hd[i], juce::dontSendNotification); header[i].setColour(juce::Label::textColourId, DIM); addAndMakeVisible(header[i]); }
+// a value you drag or type, drawn as a small glass box (the sample's level)
+struct NumberBox : ParamControl {
+    NumberBox(juce::RangedAudioParameter& p, const juce::String& title, Format f, const juce::String& unit, juce::Colour t) : ParamControl(p, title, f, unit) { tint = t; }
+    juce::Rectangle<float> getNumberArea() const override { return getLocalBounds().toFloat(); }
+    void paint(juce::Graphics& g) override {
+        auto r = getLocalBounds().toFloat().reduced(1.f);
+        g.setColour(juce::Colour(0xcc04101e)); g.fillPath(chamfered(r, 5.f));
+        g.setColour(tint.withAlpha(0.7f)); g.strokePath(chamfered(r, 5.f), juce::PathStrokeType(1.f));
+        const float frac = getNormalised(); g.setColour(tint.withAlpha(0.18f)); g.fillRect(r.reduced(3.f).withWidth((r.getWidth() - 6.f) * frac));
+        drawGlowText(g, getValueText() + " " + getUnit(), r, juce::Justification::centred, text(16.f, 1), Colours::value, 0.4f);
+    }
+};
+}
+
+// ---- a channel: one drum or cymbal ---------------------------------------------------------------------------------
+struct AardvarkKitEditor::ChannelStrip : juce::Component {
+    AardvarkKitProcessor& proc; int ch; juce::String label; juce::Colour tint;
+    ThinMeter meter; Bar fader; Ring pan;
+    Button mute{"M", Colours::warn}, solo{"S", Colours::hazard};
+    ButtonLink muteLink, soloLink;
+    juce::String sampleText;
+
+    ChannelStrip(AardvarkKitProcessor& p, int c, juce::Colour t)
+        : proc(p), ch(c), label(AardvarkKitProcessor::channelDefs()[size_t(c)].label), tint(t),
+          fader(P(p, id("_vol")), label, Format::db, "dB", t), pan(P(p, id("_pan")), label + " pan", Format::asText, "", Ring::tiny, t, false),
+          muteLink(P(p, id("_mute")), mute), soloLink(P(p, id("_solo")), solo) {
+        fader.showLabels = false; meter.tint = t;
+        mute.fontSize = solo.fontSize = 13.f;
+        for (juce::Component* x : std::initializer_list<juce::Component*>{&meter, &fader, &pan, &mute, &solo}) addAndMakeVisible(x);
+        refreshSample();
+    }
+    juce::String id(const char* suffix) const { return juce::String("ch_") + AardvarkKitProcessor::channelDefs()[size_t(ch)].id + suffix; }
+    void paint(juce::Graphics& g) override {
+        auto r = getLocalBounds().toFloat();
+        drawGlowText(g, label.toUpperCase(), r.removeFromTop(22.f), juce::Justification::centred, text(label.length() > 8 ? 13.f : 14.5f, 2), Colours::ink, 0.4f);
+        if (sampleText.isNotEmpty())
+            drawGlowText(g, sampleText, getLocalBounds().toFloat().removeFromBottom(16.f), juce::Justification::centred, text(12.f, 2), Colours::selected, 0.5f);
+    }
+    void resized() override {
+        auto r = getLocalBounds(); r.removeFromTop(24);
+        r.removeFromBottom(16);
+        auto buttons = r.removeFromBottom(26); mute.setBounds(buttons.removeFromLeft(r.getWidth() / 2).reduced(3, 1)); solo.setBounds(buttons.reduced(3, 1));
+        r.removeFromBottom(4);
+        pan.setBounds(r.removeFromBottom(52).withSizeKeepingCentre(52, 52));
+        r.removeFromBottom(4);
+        meter.setBounds(r.removeFromLeft(12).reduced(0, 4)); r.removeFromLeft(2);
+        fader.setBounds(r);
+    }
+    void refresh(float dt) {
+        auto& L = proc.chLevel[size_t(ch)];
+        meter.set(toDb(L.l.exchange(0.f)), toDb(L.r.exchange(0.f)), dt);
+    }
+    void refreshSample() {
+        const bool has = proc.samplePath(ch).isNotEmpty();
+        const int mode = juce::roundToInt(proc.params.getRawParameterValue(id("_smpmode"))->load());
+        juce::String t = has && mode == 1 ? "+ SAMPLE" : has && mode == 2 ? "SAMPLE" : "";
+        if (t != sampleText) { sampleText = t; repaint(); }
+    }
+};
+
+// ---- a group: its fader, MUTE, and its Easy Strip --------------------------------------------------------------------
+struct AardvarkKitEditor::GroupStrip : juce::Component {
+    AardvarkKitEditor& ed; AardvarkKitProcessor& proc; int group; juce::Colour tint;
+    ThinMeter meter; Bar fader;
+    Button mute{"MUTE", Colours::warn}, stripButton{"STRIP", Colours::cyan}, on{"ON", Colours::delayMode, Button::Style::power};
+    ButtonLink muteLink, onLink;
+    std::unique_ptr<Button> solo; std::unique_ptr<ButtonLink> soloLink; std::unique_ptr<Ring> width;
+
+    GroupStrip(AardvarkKitEditor& e, AardvarkKitProcessor& p, int g)
+        : ed(e), proc(p), group(g), tint(GROUP_TINT[g]),
+          fader(P(p, id("_vol")), juce::String(AardvarkKitProcessor::groupLabel(g)) + " group", Format::db, "dB", GROUP_TINT[g]),
+          muteLink(P(p, id("_mute")), mute), onLink(P(p, id("_strip")), on) {
+        fader.showLabels = false; meter.tint = tint;
+        mute.fontSize = stripButton.fontSize = on.fontSize = 13.f;
+        stripButton.onClick = [this] { ed.openStrip(group); };
+        for (juce::Component* x : std::initializer_list<juce::Component*>{&meter, &fader, &mute, &stripButton, &on}) addAndMakeVisible(x);
+        if (g == AardvarkKitProcessor::GOverheads) {
+            solo = std::make_unique<Button>("SOLO", Colours::hazard); solo->fontSize = 13.f; addAndMakeVisible(*solo);
+            soloLink = std::make_unique<ButtonLink>(P(p, id("_solo")), *solo);
+            width = std::make_unique<Ring>(P(p, id("_width")), "WIDTH", Format::percent, "%", Ring::tiny, tint, true); addAndMakeVisible(*width);
+        }
+    }
+    juce::String id(const char* suffix) const { return juce::String("grp_") + AardvarkKitProcessor::groupId(group) + suffix; }
+    void paint(juce::Graphics& g) override {
+        auto r = getLocalBounds().toFloat();
+        drawGlowText(g, juce::String(AardvarkKitProcessor::groupLabel(group)).toUpperCase(), r.removeFromTop(24.f), juce::Justification::centred, display(12.5f), tint, 0.7f);
+    }
+    void resized() override {
+        auto r = getLocalBounds(); r.removeFromTop(26);
+        auto row = [&](int h) { auto x = r.removeFromBottom(h); r.removeFromBottom(4); return x.reduced(4, 0); };
+        { auto b = row(26); stripButton.setBounds(b.removeFromLeft(b.getWidth() * 3 / 5).reduced(1, 0)); on.setBounds(b.reduced(1, 0)); }
+        if (solo) { auto b = row(26); mute.setBounds(b.removeFromLeft(b.getWidth() / 2).reduced(1, 0)); solo->setBounds(b.reduced(1, 0)); }
+        else mute.setBounds(row(26));
+        if (width) width->setBounds(row(width->getIdealHeight()).withSizeKeepingCentre(width->getIdealWidth(), width->getIdealHeight()));
+        r.reduce(8, 0);
+        meter.setBounds(r.removeFromLeft(14).reduced(0, 4)); r.removeFromLeft(4);
+        fader.setBounds(r);
+    }
+    void refresh(float dt) { auto& L = proc.groupLevel[size_t(group)]; meter.set(toDb(L.l.exchange(0.f)), toDb(L.r.exchange(0.f)), dt); }
+};
+
+// ---- MASTER: the volume, the output meter, PEAK / CLIP, and the kit's playing settings ----------------------------
+struct AardvarkKitEditor::MasterStrip : juce::Component {
+    AardvarkKitProcessor& proc;
+    Bar volume; BigMeter out; Ring stick;
+    Button vary{"VARIATION", Colours::gold, Button::Style::power}, clip{"", Colours::warn};
+    ButtonLink varyLink;
+    float shownPeak = -1000.f; bool shownClip = false;
+
+    explicit MasterStrip(AardvarkKitProcessor& p)
+        : proc(p), volume(P(p, "volume"), "Master volume", Format::db, "dB", Colours::cyan),
+          stick(P(p, "stick"), "RIDE STICK", Format::signedDb, "dB", Ring::tiny, Colours::gold, true), varyLink(P(p, "vary"), vary) {
+        volume.showLabels = false; vary.fontSize = 13.f; clip.fontSize = 14.f;
+        clip.onClick = [this] { proc.outHighest.store(0.f); proc.outClipped.store(false); update(true); };
+        for (juce::Component* x : std::initializer_list<juce::Component*>{&volume, &out, &stick, &vary, &clip}) addAndMakeVisible(x);
+        update(true);
+    }
+    void paint(juce::Graphics& g) override {
+        auto r = getLocalBounds().toFloat();
+        drawGlowText(g, "MASTER", r.removeFromTop(24.f), juce::Justification::centred, display(13.f), Colours::cyan, 0.7f);
+        auto labels = getLocalBounds().toFloat().removeFromTop(46.f).removeFromBottom(18.f);
+        drawGlowText(g, "VOLUME", labels.removeFromLeft(r.getWidth() * 0.45f), juce::Justification::centred, text(13.f, 2), Colours::dim, 0.2f);
+        drawGlowText(g, "OUTPUT", labels, juce::Justification::centred, text(13.f, 2), Colours::dim, 0.2f);
+    }
+    void resized() override {
+        auto r = getLocalBounds().reduced(6, 0); r.removeFromTop(48);
+        auto bottomRow = r.removeFromBottom(26); vary.setBounds(bottomRow.reduced(4, 0)); r.removeFromBottom(4);
+        stick.setBounds(r.removeFromBottom(stick.getIdealHeight()).withSizeKeepingCentre(stick.getIdealWidth(), stick.getIdealHeight())); r.removeFromBottom(4);
+        clip.setBounds(r.removeFromBottom(30).reduced(4, 0)); r.removeFromBottom(6);
+        volume.setBounds(r.removeFromLeft(int(r.getWidth() * 0.45f)));
+        out.setBounds(r.reduced(10, 0));
+    }
+    void update(bool force = false) {
+        const float pk = toDb(proc.outHighest.load()); const bool cl = proc.outClipped.load();
+        if (force || std::abs(pk - shownPeak) > 0.05f || cl != shownClip) {
+            shownPeak = pk; shownClip = cl;
+            clip.setButtonText(cl ? "CLIP  " + juce::String(pk, 1) : pk < -100.f ? juce::String("PEAK  --") : "PEAK  " + juce::String(pk, 1));
+            clip.setToggleState(cl, juce::dontSendNotification);
+        }
+    }
+    void refresh() {
+        out.setLevels(toDb(proc.outLevel.l.exchange(0.f)), toDb(proc.outLevel.r.exchange(0.f)));
+        update();
+    }
+};
+
+// ---- the MIXER page ------------------------------------------------------------------------------------------------
+struct AardvarkKitEditor::MixerPage : juce::Component {
+    std::vector<std::unique_ptr<ChannelStrip>> channels; std::vector<std::unique_ptr<GroupStrip>> groups; MasterStrip master;
+    std::vector<juce::Rectangle<int>> blocks; std::vector<juce::Colour> blockTints;
+
+    MixerPage(AardvarkKitEditor& ed, AardvarkKitProcessor& p) : master(p) {
+        const auto& defs = AardvarkKitProcessor::channelDefs();
+        for (size_t i = 0; i < defs.size(); ++i) { channels.push_back(std::make_unique<ChannelStrip>(p, int(i), GROUP_TINT[defs[i].group])); addAndMakeVisible(*channels.back()); }
+        for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) { groups.push_back(std::make_unique<GroupStrip>(ed, p, g)); addAndMakeVisible(*groups.back()); }
+        addAndMakeVisible(master);
+    }
+    void paint(juce::Graphics& g) override {
+        for (size_t b = 0; b < blocks.size(); ++b) drawModule(g, blocks[b].toFloat(), blockTints[b]);
+        paintGlows(g, *this);
+    }
+    void resized() override {
+        blocks.clear(); blockTints.clear();
+        auto r = getLocalBounds().reduced(GAP, 6); const auto& defs = AardvarkKitProcessor::channelDefs();
+        for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) {
+            int n = 0; for (auto& d : defs) if (d.group == g) ++n;
+            auto block = r.removeFromLeft(n * CH_W + GROUP_W + 16); r.removeFromLeft(GAP);
+            blocks.push_back(block); blockTints.push_back(GROUP_TINT[g]);
+            auto in = block.reduced(8, 10);
+            for (size_t i = 0; i < defs.size(); ++i) if (defs[i].group == g) channels[i]->setBounds(in.removeFromLeft(CH_W));
+            groups[size_t(g)]->setBounds(in.removeFromRight(GROUP_W));
+        }
+        auto m = r.removeFromLeft(MASTER_W); blocks.push_back(m); blockTints.push_back(Colours::cyan);
+        master.setBounds(m.reduced(8, 10));
+    }
+    void refresh(float dt) { for (auto& c : channels) c->refresh(dt); for (auto& g : groups) g->refresh(dt); master.refresh(); }
+};
+
+// ---- the SAMPLES page: a row per channel ---------------------------------------------------------------------------
+struct AardvarkKitEditor::SamplesPage : juce::Component {
+    struct Row {
+        int ch = 0; juce::String label; Button load{"LOAD...", Colours::cyan}, clear{"CLEAR", Colours::warn};
+        std::unique_ptr<Choice> mode; std::unique_ptr<NumberBox> level; juce::String file; juce::Rectangle<int> nameArea, fileArea;
+    };
+    AardvarkKitEditor& ed; AardvarkKitProcessor& proc; std::vector<std::unique_ptr<Row>> rows;
+    std::unique_ptr<juce::FileChooser> chooser; juce::File lastFolder;
+    juce::Rectangle<int> panel, help;
+
+    SamplesPage(AardvarkKitEditor& e, AardvarkKitProcessor& p) : ed(e), proc(p) {
         const auto& defs = AardvarkKitProcessor::channelDefs();
         for (size_t i = 0; i < defs.size(); ++i) {
-            auto r = std::make_unique<Row>(); const int ch = int(i); juce::String id = juce::String("ch_") + defs[i].id;
-            r->name.setText(defs[i].label, juce::dontSendNotification); r->name.setColour(juce::Label::textColourId, TEXT);
-            r->file.setColour(juce::Label::textColourId, DIM);
-            r->mode.addItemList({"Off", "Layer", "Replace"}, 1);
-            r->modeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(proc.params, id + "_smpmode", r->mode);
-            r->level.setSliderStyle(juce::Slider::LinearHorizontal); r->level.setTextBoxStyle(juce::Slider::TextBoxRight, false, 64, 20);
-            r->level.setTextValueSuffix(" dB");
-            r->levelAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(proc.params, id + "_smpgain", r->level);
+            auto r = std::make_unique<Row>(); r->ch = int(i); r->label = defs[i].label; const juce::String id = juce::String("ch_") + defs[i].id;
+            const auto t = GROUP_TINT[defs[i].group];
+            r->mode = std::make_unique<Choice>(P(p, id + "_smpmode"), juce::StringArray{"OFF", "LAYER", "REPLACE"}, t, true);
+            r->mode->segmentHeight = 26; r->mode->fontSize = 13.f;
+            r->level = std::make_unique<NumberBox>(P(p, id + "_smpgain"), r->label + " sample level", Format::signedDb, "dB", t);
+            const int ch = int(i);
             r->load.onClick = [this, ch] { choose(ch); };
             r->clear.onClick = [this, ch] { proc.clearSample(ch); };
-            for (juce::Component* c : std::initializer_list<juce::Component*>{&r->name, &r->file, &r->load, &r->clear, &r->mode, &r->level}) addAndMakeVisible(c);
+            r->load.fontSize = r->clear.fontSize = 13.f;
+            for (juce::Component* x : std::initializer_list<juce::Component*>{&r->load, &r->clear, r->mode.get(), r->level.get()}) addAndMakeVisible(x);
             rows.push_back(std::move(r));
         }
         lastFolder = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
         refresh();
     }
     void choose(int ch) {
-        chooser = std::make_unique<juce::FileChooser>("Load a sample for " + juce::String(AardvarkKitProcessor::channelDefs()[size_t(ch)].label),
-                                                      lastFolder, "*.wav;*.aif;*.aiff;*.flac");
+        chooser = std::make_unique<juce::FileChooser>("Load a sample for " + juce::String(AardvarkKitProcessor::channelDefs()[size_t(ch)].label), lastFolder, "*.wav;*.aif;*.aiff;*.flac");
         chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, ch](const juce::FileChooser& fc) {
             auto f = fc.getResult(); if (f == juce::File()) return;
             lastFolder = f.getParentDirectory(); juce::String err;
-            if (!proc.loadSample(ch, f, &err))
-                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Aardvark Kit", err);
+            if (!proc.loadSample(ch, f, &err)) ed.setTicker("CAN'T LOAD", err, Colours::warn);
+            else ed.setTicker("LOADED", f.getFileName() + " on " + AardvarkKitProcessor::channelDefs()[size_t(ch)].label, Colours::selected);
         });
     }
     void refresh() {
-        for (size_t i = 0; i < rows.size(); ++i) {
-            juce::String p = proc.samplePath(int(i)); auto& r = *rows[i];
-            r.file.setText(p.isEmpty() ? juce::String("(none)") : juce::File(p).getFileName(), juce::dontSendNotification);
-            r.file.setTooltip(p); r.file.setColour(juce::Label::textColourId, p.isEmpty() ? DIM : ACCENT);
-            r.clear.setEnabled(p.isNotEmpty());
+        for (auto& r : rows) {
+            juce::String p = proc.samplePath(r->ch), f = p.isEmpty() ? juce::String("(none)") : juce::File(p).getFileName();
+            if (f != r->file) { r->file = f; r->clear.setEnabled(p.isNotEmpty()); repaint(); }
         }
     }
     void paint(juce::Graphics& g) override {
-        g.fillAll(BG);
-        for (size_t i = 0; i < rows.size(); ++i) if (i % 2 == 0) g.setColour(ROW), g.fillRect(rows[i]->name.getBounds().withX(8).withRight(getWidth() - 8).expanded(0, 2));
+        drawModule(g, panel.toFloat(), Colours::cyan);
+        g.setColour(Colours::dim); g.setFont(text(15.f, 0));
+        g.drawFittedText("Load a WAV, AIFF or FLAC onto a drum or cymbal. LAYER plays it with the modelled drum; REPLACE plays only the sample "
+                         "(and that drum leaves the overheads). It goes through the drum's own mixer channel, and velocity sets its level as for the model. "
+                         "Stereo files are made mono - pan them in the mixer.", help, juce::Justification::topLeft, 3);
+        const auto& defs = AardvarkKitProcessor::channelDefs();
+        for (auto& r : rows) {
+            drawGlowText(g, r->label.toUpperCase(), r->nameArea.toFloat(), juce::Justification::centredLeft, text(16.f, 2), GROUP_TINT[defs[size_t(r->ch)].group], 0.4f);
+            drawGlowText(g, r->file, r->fileArea.toFloat(), juce::Justification::centredLeft, text(15.f, 0), r->file == "(none)" ? Colours::dim : Colours::selected, 0.3f);
+        }
+        paintGlows(g, *this);
     }
     void resized() override {
-        auto a = getLocalBounds().reduced(12, 8);
-        help.setBounds(a.removeFromTop(40));
-        auto h = a.removeFromTop(22);
-        const int wName = 110, wFile = 250, wBtn = 70, wMode = 100;
-        header[0].setBounds(h.removeFromLeft(wName)); header[1].setBounds(h.removeFromLeft(wFile + 2 * wBtn + 8)); header[2].setBounds(h.removeFromLeft(wMode + 8)); header[3].setBounds(h);
-        for (auto& r : rows) {
-            auto row = a.removeFromTop(30).reduced(0, 3);
-            r->name.setBounds(row.removeFromLeft(wName)); r->file.setBounds(row.removeFromLeft(wFile));
-            r->load.setBounds(row.removeFromLeft(wBtn).reduced(2, 0)); r->clear.setBounds(row.removeFromLeft(wBtn).reduced(2, 0)); row.removeFromLeft(8);
-            r->mode.setBounds(row.removeFromLeft(wMode)); row.removeFromLeft(8); r->level.setBounds(row);
+        panel = getLocalBounds().reduced(GAP, 6);
+        auto r = panel.reduced(24, 14);
+        help = r.removeFromTop(48); r.removeFromTop(6);
+        const int rowH = std::min(40, r.getHeight() / int(rows.size()));
+        for (auto& row : rows) {
+            auto x = r.removeFromTop(rowH).reduced(0, 5);
+            row->nameArea = x.removeFromLeft(140);
+            row->fileArea = x.removeFromLeft(560).withTrimmedRight(16);
+            row->load.setBounds(x.removeFromLeft(100)); x.removeFromLeft(8);
+            row->clear.setBounds(x.removeFromLeft(90)); x.removeFromLeft(24);
+            row->mode->setBounds(x.removeFromLeft(300)); x.removeFromLeft(24);
+            row->level->setBounds(x.removeFromLeft(130));
         }
     }
 };
 
-// ---- the Strips tab: each group's Easy Strip ---------------------------------------------------------------------
-struct AardvarkKitEditor::StripsPage : public juce::Component, private juce::Timer {
-    struct StripWindow : public juce::DocumentWindow {
-        StripWindow(const juce::String& title, juce::AudioProcessorEditor* ed)
-            : DocumentWindow(title, BG, juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton) {
-            setUsingNativeTitleBar(true); setContentOwned(ed, true); setResizable(ed->isResizable(), false);
-            centreWithSize(getWidth(), getHeight()); setVisible(true);
-        }
-        void closeButtonPressed() override { setVisible(false); if (onClose) onClose(); }
-        std::function<void()> onClose;
-    };
-    AardvarkKitProcessor& proc; juce::Label help; std::array<juce::TextButton, AardvarkKitProcessor::NUM_GROUPS> buttons;
-    std::array<juce::ToggleButton, AardvarkKitProcessor::NUM_GROUPS> ins;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, AardvarkKitProcessor::NUM_GROUPS> inAtt;
-    std::array<std::unique_ptr<StripWindow>, AardvarkKitProcessor::NUM_GROUPS> windows;
-
-    explicit StripsPage(AardvarkKitProcessor& p) : proc(p) {
-        help.setText("Each group can run through its own Easy Strip - every module, presets and all - before its group fader. "
-                     "ON puts the strip in (it adds about 16 ms of delay, which your DAW makes up for); switching on any of "
-                     "its modules ticks it for you. "
-                     "Settings are saved with your project.", juce::dontSendNotification);
-        help.setColour(juce::Label::textColourId, DIM); help.setJustificationType(juce::Justification::topLeft); addAndMakeVisible(help);
-        for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) {
-            auto& b = buttons[size_t(g)]; b.setButtonText(juce::String(AardvarkKitProcessor::groupLabel(g)).toUpperCase() + " STRIP");
-            b.onClick = [this, g] { open(g); }; addAndMakeVisible(b);
-            auto& t = ins[size_t(g)]; t.setButtonText("ON"); t.setColour(juce::ToggleButton::textColourId, TEXT); addAndMakeVisible(t);
-            inAtt[size_t(g)] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.params, juce::String("grp_") + AardvarkKitProcessor::groupId(g) + "_strip", t);
-        }
-        startTimer(300);
+// ---- a group's Easy Strip, in its own window ----------------------------------------------------------------------
+struct AardvarkKitEditor::StripWindow : juce::DocumentWindow {
+    StripWindow(const juce::String& title, juce::AudioProcessorEditor* e)
+        : DocumentWindow(title, Colours::background, juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton) {
+        setUsingNativeTitleBar(true); setContentOwned(e, true); setResizable(e->isResizable(), false);
+        centreWithSize(getWidth(), getHeight()); setVisible(true);
     }
-    ~StripsPage() override { stopTimer(); for (auto& w : windows) w.reset(); }
-    // (a module switched on in a strip that isn't in yet: put it in)
-    void timerCallback() override {
+    void closeButtonPressed() override { setVisible(false); if (onClose) onClose(); }
+    std::function<void()> onClose;
+};
+
+// ---- the window ----------------------------------------------------------------------------------------------------
+AardvarkKitEditor::AardvarkKitEditor(AardvarkKitProcessor& p) : AudioProcessorEditor(p), proc(p) {
+    mixer = std::make_unique<MixerPage>(*this, p);
+    samples = std::make_unique<SamplesPage>(*this, p);
+    addAndMakeVisible(*mixer); addChildComponent(*samples);
+    for (auto* b : {&mixerButton, &samplesButton}) { b->fontSize = 15.f; b->setClickingTogglesState(false); addAndMakeVisible(b); }
+    mixerButton.onClick = [this] { showPage(0); };
+    samplesButton.onClick = [this] { showPage(1); };
+    entry.setJustification(juce::Justification::centred); entry.setFont(text(17.0f, 1));
+    entry.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff04101e)); entry.setColour(juce::TextEditor::textColourId, juce::Colours::white);
+    entry.setColour(juce::TextEditor::outlineColourId, Colours::selected); entry.setColour(juce::TextEditor::focusedOutlineColourId, Colours::selected);
+    entry.setColour(juce::TextEditor::highlightColourId, Colours::selected.withAlpha(0.4f));
+    entry.onReturnKey = [this] { const auto t = entry.getText(); entry.setVisible(false); if (onEntry) onEntry(t); onEntry = nullptr; valueShown(); };
+    entry.onEscapeKey = [this] { entry.setVisible(false); onEntry = nullptr; valueShown(); };
+    entry.onFocusLost = [this] { if (entry.isVisible()) entry.onReturnKey(); };
+    addChildComponent(entry);
+    proc.onSamplesChanged = [sp = juce::Component::SafePointer<AardvarkKitEditor>(this)] { juce::MessageManager::callAsync([sp] { if (sp) sp->samples->refresh(); }); };
+    showPage(0); valueShown();
+    setResizable(true, true); setResizeLimits(W / 2, H / 2, W * 2, H * 2);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio(double(W) / H);
+    setSize(W, H);
+    startTimerHz(30);
+}
+
+AardvarkKitEditor::~AardvarkKitEditor() { stopTimer(); proc.onSamplesChanged = nullptr; for (auto& w : stripWindows) w.reset(); }
+
+void AardvarkKitEditor::showPage(int pg) {
+    page = pg; mixer->setVisible(pg == 0); samples->setVisible(pg == 1);
+    mixerButton.setToggleState(pg == 0, juce::dontSendNotification); samplesButton.setToggleState(pg == 1, juce::dontSendNotification);
+    if (pg == 1) samples->refresh();
+}
+
+void AardvarkKitEditor::paint(juce::Graphics& g) {
+    const auto all = getLocalBounds().toFloat();
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0d2338), all.getCentreX(), all.getHeight() * 0.08f, juce::Colour(0xff02050a), all.getCentreX(), all.getHeight() * 1.1f, true));
+    g.fillAll();
+    // (the faint projection grid)
+    g.setColour(Colours::cyan.withAlpha(0.025f));
+    for (float x = 0; x < all.getWidth(); x += 24.f) g.fillRect(x, 0.f, 1.f, all.getHeight());
+    for (float y = 0; y < all.getHeight(); y += 24.f) g.fillRect(0.f, y, all.getWidth(), 1.f);
+
+    juce::Graphics::ScopedSaveState save(g);
+    g.addTransform(juce::AffineTransform::scale(getWidth() / float(W)));
+    // the header: the name, its version
+    auto h = header.toFloat();
+    drawGlowText(g, "AARDVARK KIT", h.withTrimmedLeft(24.f), juce::Justification::centredLeft, display(26.f), Colours::cyan, 0.8f);
+    drawGlowText(g, juce::String("MODELLED DRUMS  ") + JucePlugin_VersionString, h.withTrimmedLeft(290.f), juce::Justification::centredLeft, text(15.f, 1), Colours::dim, 0.3f);
+    // the ticker
+    const auto t = ticker.toFloat();
+    g.setColour(juce::Colour(0xbf040c16)); g.fillPath(chamfered(t, 7.f));
+    g.setColour(Colours::cyan.withAlpha(0.45f)); g.strokePath(chamfered(t.reduced(0.5f), 7.f), juce::PathStrokeType(1.f));
+    float x = t.getX() + 18.f;
+    if (tickerTitle.isNotEmpty()) {
+        const auto f = text(18.f, 2);
+        drawGlowText(g, tickerTitle, {x, t.getY(), 2000.f, t.getHeight()}, juce::Justification::centredLeft, f, tickerColour, 0.6f);
+        x += widthOf(f, tickerTitle) + 14.f;
+    }
+    g.reduceClipRegion(t.toNearestInt().reduced(10, 2));
+    drawGlowText(g, tickerText, {x, t.getY(), t.getRight() - x - 12.f, t.getHeight()}, juce::Justification::centredLeft, text(17.f, 0), juce::Colour(0xff9fe9ff), 0.4f);
+}
+
+void AardvarkKitEditor::resized() {
+    // everything is laid out at 100% (W x H) and scaled to the window's size
+    const float s = getWidth() / float(W);
+    auto r = juce::Rectangle<int>(0, 0, W, H);
+    header = r.removeFromTop(54);
+    ticker = r.removeFromBottom(46).reduced(GAP, 6);
+    {
+        auto b = header.reduced(GAP, 10); samplesButton.setBounds(b.removeFromRight(130)); b.removeFromRight(8); mixerButton.setBounds(b.removeFromRight(130));
+    }
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&mixerButton, &samplesButton}) c->setTransform(juce::AffineTransform::scale(s));
+    mixer->setBounds(r); mixer->setTransform(juce::AffineTransform::scale(s));
+    samples->setBounds(r); samples->setTransform(juce::AffineTransform::scale(s));
+    entry.setTransform(juce::AffineTransform::scale(s));
+}
+
+void AardvarkKitEditor::setTicker(const juce::String& title, const juce::String& t, juce::Colour c) {
+    tickerTitle = title; tickerText = t; tickerColour = c;
+    repaint(ticker.toFloat().transformedBy(juce::AffineTransform::scale(getWidth() / float(W))).getSmallestIntegerContainer());
+}
+
+void AardvarkKitEditor::showValue(const juce::String& title, const juce::String& v) { showingValue = true; setTicker(title.toUpperCase(), v, Colours::value); }
+void AardvarkKitEditor::valueShown() { showingValue = false; setTicker("AARDVARK KIT", HELP); }
+
+void AardvarkKitEditor::typeValue(juce::Component& owner, juce::Rectangle<int> area, const juce::String& current, std::function<void(const juce::String&)> onEntered) {
+    // (the typing box lives at 100% like the pages; place it over the control)
+    const auto onScreen = getLocalArea(&owner, area); const float s = getWidth() / float(W);
+    const auto at = onScreen.toFloat().transformedBy(juce::AffineTransform::scale(1.f / s)).toNearestInt();
+    const int w = juce::jmax(90, at.getWidth() + 24);
+    entry.setBounds(at.getCentreX() - w / 2, at.getCentreY() - 15, w, 30);
+    entry.setText(current, false); entry.setVisible(true); entry.toFront(true);
+    if (entry.isShowing()) entry.grabKeyboardFocus();
+    entry.selectAll(); onEntry = std::move(onEntered);
+    setTicker("TYPE A VALUE", "and press Enter (Esc cancels). Units are optional.", Colours::selected);
+}
+
+void AardvarkKitEditor::openStrip(int g) {
+    auto& w = stripWindows[size_t(g)];
+    if (w) { w->setVisible(true); w->toFront(true); return; }
+    auto* e = proc.getStrip(g).createEditorAndMakeActive(); if (!e) return;
+    w = std::make_unique<StripWindow>(juce::String("Aardvark Kit - ") + AardvarkKitProcessor::groupLabel(g) + " strip", e);
+    juce::Component::SafePointer<AardvarkKitEditor> self(this);
+    w->onClose = [self, g] { juce::MessageManager::callAsync([self, g] { if (self) self->stripWindows[size_t(g)].reset(); }); };
+}
+
+void AardvarkKitEditor::timerCallback() {
+    const float dt = 1.f / 30.f;
+    if (page == 0) mixer->refresh(dt);
+    if (++ticks % 15 == 0) {
+        for (auto& c : mixer->channels) c->refreshSample();
+        // (a module switched on in a strip that isn't in yet: put it in)
         for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) {
             auto* p = proc.params.getParameter(juce::String("grp_") + AardvarkKitProcessor::groupId(g) + "_strip");
             if (!p || p->getValue() > 0.5f) continue;
@@ -117,37 +425,4 @@ struct AardvarkKitEditor::StripsPage : public juce::Component, private juce::Tim
             if (any) { p->beginChangeGesture(); p->setValueNotifyingHost(1.f); p->endChangeGesture(); }
         }
     }
-    void open(int g) {
-        auto& w = windows[size_t(g)];
-        if (w) { w->setVisible(true); w->toFront(true); return; }
-        auto* ed = proc.getStrip(g).createEditorAndMakeActive(); if (!ed) return;
-        w = std::make_unique<StripWindow>(juce::String("Aardvark Kit - ") + AardvarkKitProcessor::groupLabel(g) + " strip", ed);
-        juce::Component::SafePointer<StripsPage> self(this);
-        w->onClose = [self, g] { juce::MessageManager::callAsync([self, g] { if (self) self->windows[size_t(g)].reset(); }); };
-    }
-    void paint(juce::Graphics& g) override { g.fillAll(BG); }
-    void resized() override {
-        auto a = getLocalBounds().reduced(12, 8); help.setBounds(a.removeFromTop(40)); a.removeFromTop(10);
-        for (size_t g = 0; g < buttons.size(); ++g) { auto r = a.removeFromTop(44); buttons[g].setBounds(r.removeFromLeft(260)); r.removeFromLeft(16); ins[g].setBounds(r.removeFromLeft(80)); a.removeFromTop(10); }
-    }
-};
-
-// ---- the window ------------------------------------------------------------------------------------------------
-AardvarkKitEditor::AardvarkKitEditor(AardvarkKitProcessor& p) : AudioProcessorEditor(p), proc(p) {
-    mixer = std::make_unique<juce::GenericAudioProcessorEditor>(p);
-    samples = std::make_unique<SamplesPage>(p);
-    tabs.addTab("Mixer", BG, mixer.get(), false);
-    tabs.addTab("Samples", BG, samples.get(), false);
-    stripsPage = std::make_unique<StripsPage>(p);
-    tabs.addTab("Strips", BG, stripsPage.get(), false);
-    tabs.setTabBarDepth(30);
-    addAndMakeVisible(tabs);
-    proc.onSamplesChanged = [this] { juce::MessageManager::callAsync([sp = juce::Component::SafePointer<SamplesPage>(samples.get())] { if (sp) sp->refresh(); }); };
-    setResizable(true, true); setResizeLimits(700, 450, 1600, 1000);
-    setSize(820, 560);
 }
-
-AardvarkKitEditor::~AardvarkKitEditor() { proc.onSamplesChanged = nullptr; stripsPage.reset(); }
-
-void AardvarkKitEditor::paint(juce::Graphics& g) { g.fillAll(BG); }
-void AardvarkKitEditor::resized() { tabs.setBounds(getLocalBounds()); }

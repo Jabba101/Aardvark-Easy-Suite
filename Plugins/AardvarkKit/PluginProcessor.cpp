@@ -248,11 +248,13 @@ void AardvarkKitProcessor::mixInto(int ch, const float* src, int from, int n) {
     Channel& c = channels[size_t(ch)]; GroupBus& G = groups[size_t(c.group)];
     if (c.gl == 0 && c.gr == 0 && c.tl == 0 && c.tr == 0) return;
     const float inv = 1.f / float(std::max(1, blockLen));
-    float* L = G.L.data() + from; float* R = G.R.data() + from;
+    float* L = G.L.data() + from; float* R = G.R.data() + from; float pl = 0, pr = 0;
     for (int i = 0; i < n; ++i) {
         float u = float(from + i) * inv, gl = c.gl + (c.tl - c.gl) * u, gr = c.gr + (c.tr - c.gr) * u;
-        L[i] += src[i] * gl; R[i] += src[i] * gr;
+        const float a = src[i] * gl, b = src[i] * gr; L[i] += a; R[i] += b;
+        pl = std::max(pl, std::fabs(a)); pr = std::max(pr, std::fabs(b));
     }
+    if (ch < int(chLevel.size())) chLevel[size_t(ch)].feed(pl, pr);   // (the channel's meter: after its fader and pan)
 }
 
 void AardvarkKitProcessor::renderEngine(int from, int to) {
@@ -344,12 +346,17 @@ void AardvarkKitProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::
     // group buses -> the master
     std::fill(outL.begin(), outL.begin() + m, 0.f); std::fill(outR.begin(), outR.begin() + m, 0.f);
     const float masterT = dbGain(pVolume->load()), inv = 1.f / float(blockLen);
-    for (auto& g : groups) {
+    for (size_t gi = 0; gi < groups.size(); ++gi) {
+        GroupBus& g = groups[gi];
         if (g.g == 0 && g.t == 0) continue;
+        float pl = 0, pr = 0;
         for (int i = 0; i < m; ++i) {
-            float u = float(i) * inv, k = (g.g + (g.t - g.g) * u) * (masterG + (masterT - masterG) * u);
-            outL[size_t(i)] += g.L[size_t(i)] * k; outR[size_t(i)] += g.R[size_t(i)] * k;
+            float u = float(i) * inv, gg = g.g + (g.t - g.g) * u, k = gg * (masterG + (masterT - masterG) * u);
+            const float a = g.L[size_t(i)], b = g.R[size_t(i)];
+            outL[size_t(i)] += a * k; outR[size_t(i)] += b * k;
+            pl = std::max(pl, std::fabs(a * gg)); pr = std::max(pr, std::fabs(b * gg));
         }
+        groupLevel[gi].feed(pl, pr);                             // (the group's meter: after its strip and fader)
         g.g = g.t;
     }
     masterG = masterT;
@@ -359,6 +366,11 @@ void AardvarkKitProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::
     } else {
         interpL.process(double(m) / n, outL.data(), L, n); interpR.process(double(m) / n, outR.data(), R, n);
     }
+    // the output meter (what leaves the kit), and CLIP
+    float pl = 0, pr = 0; for (int i = 0; i < n; ++i) { pl = std::max(pl, std::fabs(L[i])); pr = std::max(pr, std::fabs(R[i])); }
+    outLevel.feed(pl, pr);
+    const float hi = std::max(pl, pr); if (hi > outHighest.load(std::memory_order_relaxed)) outHighest.store(hi, std::memory_order_relaxed);
+    if (hi > 1.0f) outClipped.store(true, std::memory_order_relaxed);
 }
 
 void AardvarkKitProcessor::getStateInformation(juce::MemoryBlock& d) {
