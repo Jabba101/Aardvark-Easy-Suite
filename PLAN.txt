@@ -1660,3 +1660,6 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - State/presets: smp_<id> = paths joined by "|" (single path = old projects, unchanged). Missing files are named, the rest load.
 - Tested (KitTest, 5 files at -24/-12/-12.8/-6/0 dB): v 1/.708/.5/.25 -> 0/-6/-12/-24 files, levels -10/-16/-22/-34 dB exactly;
   the two -12 files alternate; project + preset round trip keep all 4 paths; a moved file reported, other 3 loaded.
+
+== 0.9.1 (2026-11-26): SAMPLES page - a band behind each instrument row ==
+- Blue-grey (8aa4c4), see-through, rounded; four steps top to bottom (44/18/19/19 % of the row, alpha .11/.085/.06/.035), from the user's stepped-gradient picture. 2 px gap between rows.

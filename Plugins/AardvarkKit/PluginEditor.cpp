@@ -234,7 +234,7 @@ struct AardvarkKitEditor::MixerPage : juce::Component {
 struct AardvarkKitEditor::SamplesPage : juce::Component {
     struct Row {
         int ch = 0; juce::String label; Button load{"LOAD...", Colours::cyan}, add{"ADD...", Colours::cyan}, clear{"CLEAR", Colours::warn};
-        std::unique_ptr<Choice> mode; std::unique_ptr<NumberBox> level; juce::String file; juce::Rectangle<int> nameArea, fileArea;
+        std::unique_ptr<Choice> mode; std::unique_ptr<NumberBox> level; juce::String file; juce::Rectangle<int> band, nameArea, fileArea;
     };
     AardvarkKitEditor& ed; AardvarkKitProcessor& proc; std::vector<std::unique_ptr<Row>> rows;
     std::unique_ptr<juce::FileChooser> chooser; juce::File lastFolder;
@@ -286,6 +286,15 @@ struct AardvarkKitEditor::SamplesPage : juce::Component {
                          "(velocity picks one, as for the model) and alternatives that take turns. LAYER plays them with the modelled drum, REPLACE instead of it. "
                          "On kick, snare and toms FEEL and the two hands apply to them too. Stereo files are made mono - pan them in the mixer.", help, juce::Justification::topLeft, 3);
         const auto& defs = AardvarkKitProcessor::channelDefs();
+        // (0.9.1) a band behind each instrument: blue-grey, see-through, in four steps - a tall light one, then three darker
+        static const juce::Colour bandTint(0xff8aa4c4);
+        static const float stepH[] = {0.44f, 0.18f, 0.19f, 0.19f}, stepA[] = {0.11f, 0.085f, 0.06f, 0.035f};
+        for (auto& r : rows) {
+            auto b = r->band.toFloat(); juce::Path clip; clip.addRoundedRectangle(b, 5.f);
+            juce::Graphics::ScopedSaveState ss(g); g.reduceClipRegion(clip);
+            float y = b.getY();
+            for (int k = 0; k < 4; ++k) { const float h = b.getHeight() * stepH[k]; g.setColour(bandTint.withAlpha(stepA[k])); g.fillRect(b.getX(), y, b.getWidth(), h + (k < 3 ? 0.5f : 0.f)); y += h; }
+        }
         for (auto& r : rows) {
             drawGlowText(g, r->label.toUpperCase(), r->nameArea.toFloat(), juce::Justification::centredLeft, text(19.f, 2), GROUP_TINT[defs[size_t(r->ch)].group], 0.4f);
             drawGlowText(g, r->file, r->fileArea.toFloat(), juce::Justification::centredLeft, text(18.f, 0), r->file == "(none)" ? Colours::dim : Colours::selected, 0.3f);
@@ -298,8 +307,10 @@ struct AardvarkKitEditor::SamplesPage : juce::Component {
         help = r.removeFromTop(48); r.removeFromTop(6);
         const int rowH = std::min(42, r.getHeight() / int(rows.size()));
         for (auto& row : rows) {
-            auto x = r.removeFromTop(rowH).reduced(0, 5);
-            row->nameArea = x.removeFromLeft(140);
+            auto full = r.removeFromTop(rowH);
+            row->band = full.expanded(10, 0).reduced(0, 2);
+            auto x = full.reduced(0, 5); x.removeFromLeft(8);
+            row->nameArea = x.removeFromLeft(132);
             row->fileArea = x.removeFromLeft(500).withTrimmedRight(16);
             x = x.withSizeKeepingCentre(x.getWidth(), 30);
             row->load.setBounds(x.removeFromLeft(100)); x.removeFromLeft(8);
