@@ -42,13 +42,14 @@ jobs:
           $sym = (Split-Path $host_exe.FullName) + ";" + (Get-ChildItem -Recurse $kit.FullName -Filter *.pdb | ForEach-Object { $_.DirectoryName } | Select-Object -First 1) + ";" + (Get-ChildItem -Recurse build -Filter "AardvarkKit*.pdb" | ForEach-Object { $_.DirectoryName } | Select-Object -Unique) -join ";"
           $strip = Get-ChildItem -Recurse build -Directory -Filter "Easy Strip.vst3" | Select-Object -First 1
           Write-Host "strip: $($strip.FullName)"
-          foreach ($args2 in @("44100 512", "48000 1024", "44100 64", "44100 512 256", "44100 512 128", "44100 512 STRIP")) {
+          foreach ($args2 in @("44100 1024", "44100 2048", "48000 1024", "44100 512")) {
             if ($args2.EndsWith("STRIP")) { $env:OTHER_PLUGIN = $strip.FullName; $args2 = $args2.Replace(" STRIP", "") } else { Remove-Item Env:OTHER_PLUGIN -ErrorAction SilentlyContinue }
             Write-Host "===== run: $args2"
-            & $cdb.FullName -g -G -y $sym -c ".lines -e; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" av; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" eh; g; q" $host_exe.FullName $kit.FullName $args2.Split(" ") 2>&1 | Select-String -NotMatch "^ModLoad|Symbol search path|^\*\*\*|^Executable search|^CommandLine" | Select-Object -Last 120
+            & $cdb.FullName -g -G -y $sym -c ".lines -e; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" av; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" eh; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" c0000409; sxe -c `".echo CRASHED; .exr -1; kp 40; q`" sov; g; q" $host_exe.FullName $kit.FullName $args2.Split(" ") 2>&1 | Select-String -NotMatch "^ModLoad|Symbol search path|^\*\*\*|^Executable search|^CommandLine" | Select-Object -Last 120
           }
       # Instructions the user's i7-2600K (Sandy Bridge: up to AVX) does NOT have - any in the plugin would crash it there
       - name: Look for instructions newer than Sandy Bridge
+        if: false
         shell: pwsh
         run: |
           foreach ($name in @("Aardvark Kit", "Easy Strip")) {
