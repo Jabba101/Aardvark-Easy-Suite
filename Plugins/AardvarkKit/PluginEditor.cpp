@@ -148,18 +148,20 @@ struct AardvarkKitEditor::GroupStrip : juce::Component {
 // ---- MASTER: the volume, the output meter, PEAK / CLIP, and the kit's playing settings ----------------------------
 struct AardvarkKitEditor::MasterStrip : juce::Component {
     AardvarkKitProcessor& proc;
-    Bar volume; BigMeter out; Ring stick;
+    Bar volume; BigMeter out; Ring stick; Choice tip;
     Button vary{"VARIATION", Colours::gold, Button::Style::power}, clip{"", Colours::warn};
     ButtonLink varyLink;
     float shownPeak = -1000.f; bool shownClip = false;
 
     explicit MasterStrip(AardvarkKitProcessor& p)
         : proc(p), volume(P(p, "volume"), "Master volume", Format::db, "dB", Colours::cyan),
-          stick(P(p, "stick"), "RIDE STICK", Format::signedDb, "dB", Ring::small, Colours::gold, true), varyLink(P(p, "vary"), vary) {
+          stick(P(p, "stick"), "RIDE STICK", Format::signedDb, "dB", Ring::small, Colours::gold, true),
+          tip(P(p, "sticktype"), juce::StringArray{"WOOD", "NYLON"}, Colours::gold, true), varyLink(P(p, "vary"), vary) {
+        tip.segmentHeight = 28; tip.fontSize = 15.f;
         stick.textScale = 1.15f; volume.valueFontSize = 20.f;
         volume.showLabels = false; vary.fontSize = 17.f; clip.fontSize = 18.f;
         clip.onClick = [this] { proc.outHighest.store(0.f); proc.outClipped.store(false); update(true); };
-        for (juce::Component* x : std::initializer_list<juce::Component*>{&volume, &out, &stick, &vary, &clip}) addAndMakeVisible(x);
+        for (juce::Component* x : std::initializer_list<juce::Component*>{&volume, &out, &stick, &tip, &vary, &clip}) addAndMakeVisible(x);
         update(true);
     }
     void paint(juce::Graphics& g) override {
@@ -171,7 +173,8 @@ struct AardvarkKitEditor::MasterStrip : juce::Component {
     }
     void resized() override {
         auto r = getLocalBounds().reduced(6, 0); r.removeFromTop(48);
-        auto bottomRow = r.removeFromBottom(30); vary.setBounds(bottomRow.reduced(4, 0)); r.removeFromBottom(4);
+        auto bottomRow = r.removeFromBottom(30); vary.setBounds(bottomRow.reduced(4, 0)); r.removeFromBottom(6);
+        tip.setBounds(r.removeFromBottom(30).reduced(4, 0)); r.removeFromBottom(2);
         stick.setBounds(r.removeFromBottom(stick.getIdealHeight()).withSizeKeepingCentre(stick.getIdealWidth(), stick.getIdealHeight())); r.removeFromBottom(4);
         clip.setBounds(r.removeFromBottom(34).reduced(4, 0)); r.removeFromBottom(6);
         volume.setBounds(r.removeFromLeft(int(r.getWidth() * 0.45f)));

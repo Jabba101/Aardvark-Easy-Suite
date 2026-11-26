@@ -40,6 +40,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
     l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"volume", 1}, "Volume", juce::NormalisableRange<float>(-30.f, 6.f, 0.1f), -6.f, dB));
     l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"stick", 1}, "Ride stick", juce::NormalisableRange<float>(0.f, 6.f, 0.1f), 6.f, dB));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"vary", 1}, "Stroke variation", true));
+    l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"sticktype", 7}, "Ride stick tip", juce::StringArray{"Wood", "Nylon"}, 0));
     for (int g = 0; g < AardvarkKitProcessor::NUM_GROUPS; ++g) {
         juce::String id = juce::String("grp_") + GROUP_IDS[g], name = juce::String(GROUP_LABELS[g]) + " group";
         l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id + "_vol", 2}, name + " volume", juce::NormalisableRange<float>(-60.f, 12.f, 0.1f, 2.5f), 0.f, dB));
@@ -73,6 +74,7 @@ AardvarkKitProcessor::AardvarkKitProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       params(*this, nullptr, "AardvarkKit", makeLayout()) {
     pVolume = params.getRawParameterValue("volume"); pStick = params.getRawParameterValue("stick"); pVary = params.getRawParameterValue("vary");
+    pStickType = params.getRawParameterValue("sticktype");
     channels.resize(CHANNELS.size());
     for (size_t i = 0; i < CHANNELS.size(); ++i) {
         juce::String id = juce::String("ch_") + CHANNELS[i].id; Channel& c = channels[i];
@@ -173,7 +175,8 @@ void AardvarkKitProcessor::noteOn(int note, float v) {
         const int mode = sampleMode(it->second.ch);
         if (mode != SmpOff) playSample(it->second.ch, v, std::string(name) == "hats");   // (one hi-hat: a new hat sample cuts the last)
         if (mode == SmpReplace) return;
-        if (const kit::CymFit* F = it->second.cym->fit(fit)) it->second.cym->hit(F, v, stick ? pStick->load() : 0.f, open, chokes);
+        if (const kit::CymFit* F = it->second.cym->fit(fit))
+            it->second.cym->hit(F, v, stick ? pStick->load() : 0.f, open, chokes, 0.f, stick && pStickType->load() > 0.5f);   // (the ride's tip: wood or nylon)
     };
     switch (note) {
         case 36: drum("kick"); break;                 // Bass Drum 1: the synthetic beater

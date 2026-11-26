@@ -109,7 +109,7 @@ private:
     std::mt19937 rng{2026};
     std::vector<float> mono, outL, outR;                       // (at the engine's 48 kHz)
     juce::LagrangeInterpolator interpL, interpR; double hostRate = 48000, fracCarry = 0; int blockLen = 1;
-    std::atomic<float>* pVolume = nullptr; std::atomic<float>* pStick = nullptr; std::atomic<float>* pVary = nullptr;
+    std::atomic<float>* pVolume = nullptr; std::atomic<float>* pStick = nullptr; std::atomic<float>* pVary = nullptr; std::atomic<float>* pStickType = nullptr;
     float masterG = 0;
     int64_t engineTime = 0; int curPos = 0;                    // (engine samples since start; the block offset being played)
     kit::DrumVoice scratch; std::vector<float> x0;             // (a new stroke's start, worked out ahead for the overheads)

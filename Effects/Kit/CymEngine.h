@@ -31,6 +31,7 @@ struct NoteDef { float f = 0, wander = 0; float slope[4] = {0, 0, 0, 0}; std::ve
 struct CymFit {             // one kind of stroke on a cymbal (HatTip, RideMBell, CrashAC17, ...)
     std::string name; float segs[4] = {0.01f, 0.04f, 0.105f, 0.225f}; std::vector<float> colour; std::vector<WashBand> bands;
     std::vector<NoteDef> notes; float jitterDb = 0; std::vector<float> click, tick;
+    std::vector<float> tickNylon;                         // (the tick for a nylon-tipped stick: made from the wood one at load - see makeNylonTick)
     float washSeconds() const { return bands.empty() ? 0.f : bands[0].env.size() / 1000.f; }
 };
 
@@ -75,7 +76,7 @@ struct Cymbal {
     struct Osc { float f = 0, wander = 0; double re = 1, im = 0; float wz1 = 0, wz2 = 0, wscale = 0, amp = 0; };
     std::vector<Osc> osc;
     struct NoteRef { int osc; const NoteDef* def; const std::vector<float>* env; float u; float jit; };
-    struct Stroke { const CymFit* fit; int64_t start; float relDb; float stickDb; float washGain = 1; int64_t chokeAt = -1; bool open = false; std::vector<NoteRef> notes; std::vector<size_t> pos; bool done = false; };
+    struct Stroke { const CymFit* fit; int64_t start; float relDb; float stickDb; float washGain = 1; bool nylon = false; int64_t chokeAt = -1; bool open = false; std::vector<NoteRef> notes; std::vector<size_t> pos; bool done = false; };
     std::vector<Stroke> strokes;
     int64_t now = 0;                                      // samples since the start
     std::vector<float> washAmp;                           // per fit x band: the amplitude at the last block's end
@@ -87,6 +88,7 @@ struct Cymbal {
         rng.seed(seed);
         std::uniform_real_distribution<double> ur(0.0, 1.0);
         for (auto& F : fits) {
+            F.tickNylon = makeNylonTick(F.tick);
             if (tables) {
                 std::vector<const std::vector<double>*> sos; for (auto& b : F.bands) sos.push_back(&b.sos);
                 auto t = makeWashTables(F.colour, sos, 2.0, rng);
@@ -114,9 +116,10 @@ struct Cymbal {
 
     // a stroke now (velocity 0-1). open: an open hat (choked by the next closed one). stickDb: the STICK control.
     // gainDb: a flat level change on top (the overheads' noise layer follows its drum stroke's level)
-    void hit(const CymFit* F, float velocity, float stickDb = 0.f, bool open = false, bool chokesOpen = false, float gainDb = 0.f) {
+    // nylon: a nylon-tipped stick (see makeNylonTick and the wash's NYLON lift)
+    void hit(const CymFit* F, float velocity, float stickDb = 0.f, bool open = false, bool chokesOpen = false, float gainDb = 0.f, bool nylon = false) {
         if (chokesOpen) for (auto& s : strokes) if (s.open && s.chokeAt < 0) s.chokeAt = now;
-        Stroke s; s.fit = F; s.start = now; s.washGain = std::pow(10.f, gainDb / 10.f); s.relDb = 30.f * std::log10(std::max(velocity, 1e-3f) / 0.8f); s.stickDb = stickDb; s.open = open;
+        Stroke s; s.fit = F; s.start = now; s.washGain = std::pow(10.f, gainDb / 10.f); s.nylon = nylon && !F->tickNylon.empty(); s.relDb = 30.f * std::log10(std::max(velocity, 1e-3f) / 0.8f); s.stickDb = stickDb; s.open = open;
         std::uniform_int_distribution<size_t> pos(0, 2 * SR - 1); for (size_t b = 0; b < F->bands.size(); ++b) s.pos.push_back(pos(rng));
         std::normal_distribution<float> nd(0.f, 1.f); std::uniform_real_distribution<float> ur(std::log(0.7f), std::log(1.4f));
         for (auto& nd_ : F->notes) {
@@ -125,6 +128,42 @@ struct Cymbal {
             s.notes.push_back(r);
         }
         strokes.push_back(std::move(s));
+    }
+
+    // ---- a NYLON-TIPPED STICK (26 Nov 2026; no recordings - from how the tip differs from wood): the harder, smaller
+    // tip is in contact for less time, so its strike is shorter and higher (a "tink", not wood's "tick") and it shakes
+    // more of the cymbal's own top loose for a moment; the long ring is the same cymbal and stays as it was.
+    static constexpr float NYLON_LO = 4000.f, NYLON_HI = 11000.f, NYLON_MS = 0.8f;   // its tick: band and length (wood: 2-5 kHz, 1.5 ms)
+    static constexpr float NYLON_TICK_DB = 3.f;                                       // ... and a little more of it
+    static constexpr float NYLON_LIFT_DB = 4.f, NYLON_LIFT_S = 0.06f;                 // the top lifted at the stroke, fading
+    static constexpr float NYLON_LIFT_FROM = 3500.f, NYLON_LIFT_FULL = 7000.f;        // (from nothing at 3.5 kHz to all of it by 7 kHz)
+    static float nylonLift(const WashBand& b, float tt) {
+        const float centre = std::sqrt(std::max(b.lo, 1.f) * std::max(b.hi, 1.f));
+        const float w = std::clamp(std::log2(centre / NYLON_LIFT_FROM) / std::log2(NYLON_LIFT_FULL / NYLON_LIFT_FROM), 0.f, 1.f);
+        return w <= 0.f ? 1.f : std::pow(10.f, NYLON_LIFT_DB * w * std::exp(-tt / NYLON_LIFT_S) / 10.f);   // (on power)
+    }
+    // the nylon tick: band-limited noise (fixed seed, zero phase: filtered forwards and back), Hann-shaped, with the wood
+    // tick's energy plus NYLON_TICK_DB
+    static std::vector<float> makeNylonTick(const std::vector<float>& wood) {
+        if (wood.empty()) return {};
+        double ew = 0; for (float x : wood) ew += double(x) * x;
+        const int k = std::max(8, int(NYLON_MS / 1000.f * SR)), pad = 4 * k;
+        std::mt19937 r(7071); std::normal_distribution<double> nd(0.0, 1.0);
+        std::vector<double> z(size_t(k + 2 * pad), 0.0); for (int i = 0; i < k; ++i) z[size_t(pad + i)] = nd(r);
+        auto bp = [&](std::vector<double>& v) {       // (2nd-order high-pass at LO then low-pass at HI, each twice)
+            for (int pass = 0; pass < 2; ++pass) for (int kind = 0; kind < 2; ++kind) {
+                const double f = kind == 0 ? NYLON_LO : NYLON_HI, w0 = 2 * 3.14159265358979 * f / SR, al = std::sin(w0) / (2 * 0.7071), c = std::cos(w0);
+                double b0, b1, b2; if (kind == 0) { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; } else { b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2; }
+                const double a0 = 1 + al, a1 = -2 * c, a2 = 1 - al; double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+                for (auto& x : v) { double y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0; x2 = x1; x1 = x; y2 = y1; y1 = y; x = y; }
+            }
+        };
+        bp(z); std::reverse(z.begin(), z.end()); bp(z); std::reverse(z.begin(), z.end());
+        std::vector<float> t(static_cast<size_t>(k), 0.f);
+        double en = 0; for (int i = 0; i < k; ++i) { double h = 0.5 - 0.5 * std::cos(2 * 3.14159265358979 * (i + 0.5) / k); t[size_t(i)] = float(z[size_t(pad + i)] * h); en += double(t[size_t(i)]) * t[size_t(i)]; }
+        const float g = float(std::sqrt(ew * std::pow(10.0, NYLON_TICK_DB / 10.0) / std::max(en, 1e-30)));
+        for (auto& x : t) x *= g;
+        return t;
     }
 
     // adds this cymbal into out[0..len)
@@ -146,6 +185,7 @@ struct Cymbal {
                         if (tt < 0.0008f) { float a = std::sin(1.5707963f * tt / 0.0008f); e *= a * a * a * a; }
                         if (!F.bands[b].start.empty() && tt < 0.06f) e *= envAt(F.bands[b].start, tt * 1000.f - 0.5f);   // (the band filter coming up from rest)
                         if (st.chokeAt >= 0) { float c = 1.f - float(t1 - st.chokeAt) / (0.025f * SR); c = std::max(c, 0.f); e *= c * c; }
+                        if (st.nylon) e *= nylonLift(F.bands[b], tt);
                         pw += e * st.washGain;
                     }
                     float a1 = float(std::sqrt(pw)), a0 = washAmp[wi], da = (a1 - a0) / B; float a = a0;
@@ -185,7 +225,8 @@ struct Cymbal {
                 for (int i = 0; i < B; ++i) {
                     int64_t k = now + i - st.start; if (k < 0) continue;
                     if (size_t(k) < st.fit->click.size()) out[s0 + i] += st.fit->click[size_t(k)] * std::pow(10.f, st.relDb * 1.1f / 20.f);
-                    if (size_t(k) < st.fit->tick.size()) out[s0 + i] += st.fit->tick[size_t(k)] * std::pow(10.f, (st.relDb * 1.2f + st.stickDb) / 20.f);
+                    const auto& tk = st.nylon ? st.fit->tickNylon : st.fit->tick;
+                    if (size_t(k) < tk.size()) out[s0 + i] += tk[size_t(k)] * std::pow(10.f, (st.relDb * 1.2f + st.stickDb) / 20.f);
                 }
             }
             now = t1;

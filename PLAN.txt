@@ -1611,3 +1611,14 @@ FUTURE IDEAS (brainstorm, 4 November 2026)
 - 0.6.3: strip windows are hidden on close and shown again by STRIP (kept until the kit's window closes; if the
   strip somehow still has an active editor, its window is brought up); auto-ON only when the number of modules on
   in a strip goes UP (and the strip isn't ON).
+
+== 26 Nov 2026: user - 0.6.3 fixes confirmed. Next: NYLON-TIP STICK (user's pick from the parked list) ==
+== 0.7.0 ==
+- No recordings: modelled from how a nylon tip differs (harder, smaller -> shorter contact -> shorter, higher strike;
+  more of the cymbal's own top excited briefly). CymEngine: CymFit::tickNylon made at load from the fitted wood tick
+  (band noise 4-11 kHz, 0.8 ms, Hann, zero phase, wood tick's energy +3 dB; wood: 2-5 kHz, 1.5 ms); a nylon stroke
+  lifts wash bands by NYLON_LIFT_DB 4 dB x weight (0 at 3.5 kHz -> 1 at 7 kHz) x exp(-t / 60 ms) on power. Notes,
+  click, ring untouched. hit(..., nylon). Only cymbals with a stick tick fit (the ride: bow + bell, notes 51 / 53).
+- Parameter "sticktype" Wood / Nylon (saved in presets); window: WOOD / NYLON under RIDE STICK in MASTER.
+- Measured (ride bow, v 0.8, nylon - wood): 0-3 ms 2-4 kHz -7.3, 8-16 kHz +6.9; 3-30 ms 4-8k +2.5, 8-16k +3.2;
+  0.1-0.3 s ~+0.3; 0.5-2 s 0.0. Strike peak +1.6 dB. Constants are by reasoning - tune by ear (user).
